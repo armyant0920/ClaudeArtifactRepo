@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>貪食蛇策略競技場</title>
+<meta name="claude:search" content="多人貪食蛇 AI 策略競技場：每條蛇由一個 Claude 模型或規則機器人控制，只看得到頭部附近的格子。呼叫次數、每次步數、筆記記憶與回覆長度都由中立的環境程式強制限制，比賽以回合推進。賽後產生報告，用動作日誌與亂數種子重播驗證結果只取決於各 AI 送進環境的指令。外觀是深色像素街機風格。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion/game, but run like a lab: the arena is the picture, the report is the proof
+   IDEA an arcade cabinet whose scoreboard doubles as a referee's ledger
+   PICTURE the live pixel board with every snake's vision box, filling the first screen
+   COLOUR night-purple cabinet, four sprite colours (pink, cyan, yellow, lime), orange food
+   TYPE Silkscreen for numbers + Noto Sans TC
+   LAYOUT board left, scoreboard right; below: rules, call log, verification report; phone stacks */
+:root{color-scheme:dark;--bg:#0f0c1d;--cab:#1a1530;--board:#120f24;--ink:#f3eefc;--mute:#aaa2cc;--line:#3a3166;--food:#ff8a3d;--hot:#ff4f8b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:2px solid var(--line);background:var(--cab);font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn.go{background:var(--hot);border-color:var(--hot);color:#160716}
+.btn:disabled{opacity:.4;cursor:default}
+:is(.btn,input,select,.lnk,tr[data-ci]):focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+.px{font-family:Silkscreen,"Noto Sans TC",monospace}
+.lnk{background:none;border:0;padding:4px 0;color:#7fe3ff;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:14px}
+.band{padding:clamp(24px,3vw,44px) max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:16px max(4vw,16px) 8px}
+.top h1{margin:0;font-size:clamp(26px,3.4vw,40px);line-height:1.05;font-weight:900;letter-spacing:-.02em}
+.top p{margin:0;color:var(--mute);font-size:15px;max-width:68ch}
+</style>
+<claude-header class="top">
+  <h1>貪食蛇策略競技場</h1>
+  <p>每條蛇由一個 AI 或規則機器人控制，只看得到頭附近的格子。呼叫次數、每次步數、筆記與回覆長度都由環境程式強制限制。</p>
+</claude-header>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;padding:8px max(4vw,16px) 20px;align-items:start}
+.cab{background:linear-gradient(#241d44,#17122c);border:2px solid var(--line);border-radius:18px;padding:14px;box-shadow:inset 0 2px 0 #3d3470}
+.board{position:relative;aspect-ratio:1;width:min(100%,calc(100svh - 250px));min-width:min(100%,300px);margin:0 auto;border-radius:6px;overflow:hidden;background:var(--board);box-shadow:inset 0 0 0 2px #000,0 0 0 3px #2d2656}
+.board canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.hud{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;align-items:baseline;margin:12px 4px 10px}
+.hud .tick{font-size:22px}
+.hud .stat{color:var(--mute);font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);min-height:44px}
+.ctl input[type=range]{width:110px;accent-color:var(--hot)}
+.ctl input[type=checkbox]{width:20px;height:20px;accent-color:var(--hot)}
+.score{display:grid;gap:12px}
+.card{background:var(--cab);border:2px solid var(--line);border-left:8px solid var(--c);border-radius:12px;padding:12px 14px}
+.card.dead{opacity:.6}
+.ch{display:flex;align-items:center;gap:10px}
+.tag{width:30px;height:30px;display:grid;place-items:center;background:var(--c);color:#120f24;border-radius:6px;font-size:16px}
+.ch b{flex:1;font-size:15px}
+.st{font-size:13px;color:var(--mute);white-space:nowrap}
+.big{display:flex;align-items:baseline;gap:8px;margin:6px 0 4px;color:var(--mute);font-size:14px}
+.big .n{font-size:34px;color:var(--ink);line-height:1}
+.meter{height:8px;background:#0c0a18;border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--c)}
+.ml{font-size:13px;color:var(--mute);margin-top:4px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.q{font-size:13px;color:var(--mute);margin-top:6px;overflow-wrap:anywhere}
+.q code,.notes code{font-family:Silkscreen,monospace;color:var(--ink);letter-spacing:.08em}
+.notes{font-size:13px;margin-top:6px;color:#d9d3f0;background:#110e22;border-radius:6px;padding:6px 8px;max-height:84px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.sample{font-size:13px;color:var(--mute);margin:0}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.board{width:100%}}
+</style>
+<main class="stage">
+  <div class="cab">
+    <div class="board"><canvas id="cv" aria-label="競技場畫面"></canvas></div>
+    <div class="hud"><span class="tick px" id="tick">0 / 150</span><span class="stat" id="status">按「開始」進行比賽</span></div>
+    <div class="ctl">
+      <button class="btn go" id="run">開始</button>
+      <button class="btn" id="pause" disabled>暫停</button>
+      <button class="btn" id="one">單步</button>
+      <button class="btn" id="reset">重設</button>
+      <button class="btn" id="reseed">換種子</button>
+      <label>速度<input type="range" id="speed" min="30" max="600" step="10" value="160" aria-label="每回合間隔毫秒"></label>
+      <label><input type="checkbox" id="view" checked>顯示視野</label>
+    </div>
+  </div>
+  <div class="score" id="score"></div>
+</main>
+
+<style>
+.setup{background:#151129;border-top:2px solid var(--line);border-bottom:2px solid var(--line)}
+h2{margin:0 0 6px;font-size:clamp(22px,2.4vw,30px);line-height:1.1;font-weight:900;letter-spacing:-.02em}
+.lead{margin:0 0 18px;color:var(--mute);max-width:72ch}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 16px;margin-bottom:22px}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700}
+.fld small{font-weight:400;color:var(--mute);font-size:13px}
+.fld input,.fld select,.pl input,.pl select{min-height:44px;border-radius:8px;border:2px solid var(--line);background:var(--board);padding:0 10px;font-size:16px}
+.fld.chk{flex-direction:row;align-items:center;gap:10px}
+.fld.chk input{width:22px;height:22px;min-height:0;accent-color:var(--hot)}
+.pls{display:grid;gap:10px}
+.pl{display:grid;grid-template-columns:40px 190px minmax(0,1fr);gap:10px;align-items:center}
+.pl .tag{width:40px;height:40px;font-size:20px}
+input:disabled,select:disabled{opacity:.5}
+@media(max-width:640px){.pl{grid-template-columns:40px minmax(0,1fr)}.pl input{grid-column:1/-1}}
+</style>
+<section class="band setup" id="setup">
+  <h2>規則與限制</h2>
+  <p class="lead">這些數字都由環境程式量測並強制執行，不是寫在提示詞裡請 AI 自律。比賽一開始就鎖定，按「重設」才能改。</p>
+  <div class="sgrid">
+    <label class="fld">亂數種子<input type="number" id="sSeed" value="20261210"><small>相同種子與相同指令，結果完全相同</small></label>
+    <label class="fld">地圖邊長<input type="number" id="sW" min="12" max="40" value="24"><small>格數，正方形</small></label>
+    <label class="fld">回合數<input type="number" id="sT" min="20" max="500" value="150"></label>
+    <label class="fld">視野半徑<input type="number" id="sR" min="1" max="10" value="4"><small>4 代表看得到 9×9</small></label>
+    <label class="fld">整場呼叫上限<input type="number" id="sB" min="1" max="300" value="30"><small>每條蛇的決策次數</small></label>
+    <label class="fld">每次最多步數<input type="number" id="sK" min="1" max="40" value="8"><small>超過就整次作廢</small></label>
+    <label class="fld">筆記上限（字）<input type="number" id="sC" min="0" max="3000" value="300"><small>唯一的跨回合記憶</small></label>
+    <label class="fld">回覆上限（字）<input type="number" id="sL" min="40" max="6000" value="500"><small>整個回覆的長度</small></label>
+    <label class="fld">場上食物數<input type="number" id="sF" min="1" max="40" value="6"></label>
+    <label class="fld">同時呼叫數<input type="number" id="sPar" min="1" max="4" value="2"><small>只影響速度，不影響公平</small></label>
+    <label class="fld chk"><input type="checkbox" id="sPlan" checked>開局前先擬定策略<small>不計入呼叫上限</small></label>
+  </div>
+  <h2 style="font-size:20px;margin-bottom:10px">參賽者</h2>
+  <div class="pls" id="pls"></div>
+  <div class="acts" style="margin-top:18px"><button class="btn" id="cfgExp">匯出設定</button><button class="btn" id="cfgImp">匯入設定</button><span class="sample" style="align-self:center">也能匯入賽後報告 JSON，用同一組規則與種子重打一場</span><input type="file" id="cfgFile" accept=".json,application/json" hidden></div>
+</section>
+
+<style>
+.logs{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
+.tw{max-height:420px;overflow:auto;border:2px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{position:sticky;top:0;background:var(--cab);text-align:left;font-weight:700;color:var(--mute);font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid #2a2350;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr[data-ci]{cursor:pointer}
+tr[data-ci]:hover,tr.on{background:#231d40}
+.okc{color:#8dff6a}.badc{color:#ff7aa5}
+pre.io{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--board);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:13px/1.55 ui-monospace,Menlo,Consolas,"Noto Sans TC",monospace;max-height:300px;overflow:auto;margin:6px 0 14px}
+.lh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.lh select{min-height:44px;border-radius:8px;border:2px solid var(--line);background:var(--board);padding:0 10px;font-size:16px}
+@media(max-width:900px){.logs{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="logs">
+  <div class="lh"><div><h2>呼叫紀錄</h2><p class="lead" style="margin:0">每一次環境詢問 AI 的逐字輸入與輸出。點一列看內容。</p></div>
+  <select id="flt" aria-label="篩選參賽者"><option value="all">全部參賽者</option></select></div>
+  <div class="logs">
+    <div class="tw"><table><thead><tr><th>回合</th><th>蛇</th><th>種類</th><th>結果</th><th>步數</th><th class="num">輸入字</th><th class="num">輸出字</th></tr></thead><tbody id="ctab"><tr><td colspan="7">還沒有呼叫</td></tr></tbody></table></div>
+    <div id="detail"><p class="sample">選一列呼叫紀錄，這裡會顯示環境送出的觀測內容與 AI 的原始回覆。</p></div>
+  </div>
+</section>
+
+<style>
+.rep{background:#151129;border-top:2px solid var(--line)}
+.verify{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:18px 0}
+.vb{background:var(--cab);border:2px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.vb b{display:block;font-size:13px;color:var(--mute);font-weight:700;margin-bottom:4px}
+.vb code{font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:#ffd23f}
+.vb.pass{border-color:#5fbf4a}.vb.fail{border-color:#ff4f8b}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+<section class="band rep" id="report">
+  <h2 id="repTitle">驗證報告</h2>
+  <p class="lead" id="repLead">比賽結束後自動產生；比賽中也可以按「立即重播驗證」。</p>
+  <div class="tw" style="max-height:none"><table><thead><tr><th>名次</th><th>蛇</th><th>控制者</th><th class="num">食物</th><th>存活</th><th class="num">呼叫</th><th class="num">作廢</th><th class="num">步/次</th><th class="num">輸入字/次</th><th class="num">輸出字/次</th><th class="num">筆記字</th></tr></thead><tbody id="rtab"></tbody></table></div>
+  <div class="verify" id="verify"></div>
+  <div class="acts"><button class="btn" id="vnow">立即重播驗證</button><button class="btn" id="dl">下載完整報告 JSON</button><button class="btn" id="cp">複製報告 JSON</button></div>
+</section>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const SLOTS=[{id:'A',color:'#ff4f8b'},{id:'B',color:'#38d0ff'},{id:'C',color:'#ffd23f'},{id:'D',color:'#8dff6a'}];
+const TYPES={off:'不參賽',bot:'規則機器人',quick:'Claude 快速',default:'Claude 標準',complex:'Claude 深思'};
+const DEF=['default','quick','bot','off'];
+
+/* ======== 中立環境：以下四個函式的原始碼會被雜湊並寫入報告 ======== */
+class Engine{
+  static D={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]};
+  static O={U:'D',D:'U',L:'R',R:'L'};
+  constructor(c){
+    this.W=c.W;this.H=c.H;this.T=c.ticks;this.nFood=c.food;this.tick=0;
+    let a=c.seed>>>0;this.rnd=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+    const W=this.W,H=this.H,sp=[[5,3,'R'],[W-6,H-4,'L'],[W-4,5,'D'],[3,H-6,'U']];
+    this.snakes=c.ids.map((id,i)=>{const [x,y,d]=sp[i],[dx,dy]=Engine.D[d];return{id,dir:d,body:[[x,y],[x-dx,y-dy],[x-2*dx,y-2*dy]],alive:true,food:0,died:null,at:null,cause:''}});
+    this.food=[];this.fill();
+  }
+  fill(){
+    const occ=new Set();
+    for(const s of this.snakes)if(s.alive)for(const b of s.body)occ.add(b[0]+','+b[1]);
+    for(const f of this.food)occ.add(f[0]+','+f[1]);
+    let g=0;while(this.food.length<this.nFood&&g++<5000){const x=Math.floor(this.rnd()*this.W),y=Math.floor(this.rnd()*this.H),k=x+','+y;if(!occ.has(k)){occ.add(k);this.food.push([x,y])}}
+  }
+  over(){return this.tick>=this.T||!this.snakes.some(s=>s.alive)}
+  step(moves){
+    if(this.over())return;
+    const D=Engine.D,O=Engine.O,live=this.snakes.filter(s=>s.alive),plan=new Map(),dead=new Set();
+    for(const s of live){
+      let m=moves[this.snakes.indexOf(s)];if(!D[m]||m===O[s.dir])m=s.dir;s.dir=m;
+      const h=[s.body[0][0]+D[m][0],s.body[0][1]+D[m][1]];
+      plan.set(s,{h,eat:this.food.some(f=>f[0]===h[0]&&f[1]===h[1])});
+    }
+    for(const s of live){const p=plan.get(s);s.body.unshift(p.h);if(!p.eat)s.body.pop()}
+    for(const s of live){
+      const [x,y]=s.body[0];
+      if(x<0||y<0||x>=this.W||y>=this.H){dead.add(s);s.cause='撞牆';continue}
+      for(const o of live){
+        for(let k=o===s?1:0;k<o.body.length;k++){const b=o.body[k];if(b[0]===x&&b[1]===y){dead.add(s);s.cause=k===0?'與 '+o.id+' 對撞':o===s?'撞到自己':'撞到 '+o.id;break}}
+        if(dead.has(s))break;
+      }
+    }
+    for(const s of live){const p=plan.get(s);if(p.eat&&!dead.has(s)){s.food++;this.food=this.food.filter(f=>!(f[0]===p.h[0]&&f[1]===p.h[1]))}}
+    this.tick++;
+    for(const s of dead){s.alive=false;s.died=this.tick;s.at=s.body[0];s.body=[]}
+    this.fill();
+  }
+  key(){return JSON.stringify([this.tick,this.snakes.map(s=>[s.dir,s.alive,s.food,s.body]),this.food])}
+}
+function viewGrid(e,i,R){
+  const s=e.snakes[i],[hx,hy]=s.body[0],cell=new Map();
+  for(const f of e.food)cell.set(f[0]+','+f[1],'*');
+  e.snakes.forEach((o,j)=>{if(o.alive)o.body.forEach((b,k)=>cell.set(b[0]+','+b[1],j===i?(k?'o':'@'):(k?o.id.toLowerCase():o.id)))});
+  const rows=[];
+  for(let y=hy-R;y<=hy+R;y++){let r='';for(let x=hx-R;x<=hx+R;x++)r+=(x<0||y<0||x>=e.W||y>=e.H)?'#':(cell.get(x+','+y)||'.');rows.push(r)}
+  return rows;
+}
+function observe(e,i,a,c){
+  const s=e.snakes[i],R=c.R,h=s.body[0],DN={U:'上',D:'下',L:'左',R:'右'};
+  const others=e.snakes.filter((o,j)=>j!==i).map(o=>o.id+(o.alive?'':'（已死亡）')).join('、')||'無';
+  return [
+'你在多人貪食蛇競技場控制一條蛇。目標：比賽結束時吃到最多食物；同分時存活較久者勝。',
+'規則：地圖 '+e.W+'×'+e.H+'，共 '+e.snakes.length+' 條蛇同時移動，每回合各走一格。撞牆、撞到任何蛇的身體（含自己）即死亡；兩個蛇頭進入同一格則雙亡。吃到食物身體加長一格，地圖隨時補滿 '+e.nFood+' 個食物。死亡的蛇會從地圖消失。往正後方走的指令會被忽略，視為直走。',
+'對手：'+others+'。',
+'硬限制（由環境程式強制執行，沒有例外）：',
+'1. 整場最多呼叫你 '+c.B+' 次決策，目前已用 '+a.used+' 次。只有當你的指令佇列走完時才會再呼叫你；次數用完後，蛇會一直直走到結束。',
+'2. 每次最多送出 '+c.K+' 步，超過則本次整個作廢（作廢也算一次，該回合直走）。',
+'3. notes 是你唯一的跨回合記憶，上限 '+c.C+' 字，下次呼叫時原封不動還給你；省略 notes 則沿用上一版，超過上限則本次作廢。',
+'4. 整個回覆上限 '+c.L+' 字，超過則作廢。',
+a.mode==='plan'?'比賽還沒開始。這次呼叫不計入次數，請依規則與限制擬定你的策略，寫進 notes。':'',
+'目前：第 '+e.tick+'/'+e.T+' 回合。你是 '+s.id+'，長度 '+s.body.length+'，已吃 '+s.food+'，面向'+DN[s.dir]+'，頭在 ('+h[0]+','+h[1]+')。座標以左上角為 (0,0)，x 向右增加、y 向下增加。',
+'視野：只看得到以頭為中心 '+(2*R+1)+'×'+(2*R+1)+' 的範圍，左上角是 ('+(h[0]-R)+','+(h[1]-R)+')。圖例：. 空地　# 牆外　* 食物　@ 你的頭　o 你的身體　大寫字母 其他蛇的頭　小寫字母 其他蛇的身體',
+viewGrid(e,i,R).join('\n'),
+'你的 notes：'+(a.notes||'（空）'),
+a.mode==='plan'?'只回覆 JSON：{"notes":"..."}':'只回覆 JSON：{"moves":"例如 UURRD","notes":"..."}。U 上、D 下、L 左、R 右，依序每回合執行一步。'
+  ].filter(Boolean).join('\n');
+}
+function validate(raw,c,mode){
+  if(raw.length>c.L)return{ok:false,reason:'回覆 '+raw.length+' 字，超過上限 '+c.L};
+  const t=raw.replace(/```(?:json)?/gi,''),a=t.indexOf('{'),b=t.lastIndexOf('}');let j=null;
+  if(a>=0&&b>a){try{j=JSON.parse(t.slice(a,b+1))}catch(e){}}
+  if(!j||typeof j!=='object')return{ok:false,reason:'不是有效的 JSON'};
+  const notes=typeof j.notes==='string'?j.notes:null;
+  if(notes!==null&&notes.length>c.C)return{ok:false,reason:'筆記 '+notes.length+' 字，超過上限 '+c.C};
+  if(mode==='plan')return{ok:true,moves:'',notes};
+  const moves=typeof j.moves==='string'?j.moves.toUpperCase().replace(/[\s,]/g,''):'';
+  if(!/^[UDLR]*$/.test(moves))return{ok:false,reason:'moves 含 U/D/L/R 以外的字元'};
+  if(moves.length>c.K)return{ok:false,reason:'送出 '+moves.length+' 步，超過上限 '+c.K};
+  return{ok:true,moves,notes};
+}
+/* ======== 環境結束 ======== */
+
+function cyrb53(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0,ch;i<str.length;i++){ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507);h1^=Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507);h2^=Math.imul(h1^(h1>>>13),3266489909);return(4294967296*(2097151&h2)+(h1>>>0)).toString(16).padStart(14,'0')}
+async function sha256(s){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return'cyrb53-'+cyrb53(s)}}
+const ENV_SRC=[Engine,viewGrid,observe,validate].map(f=>f.toString()).join('\n');
+const hashE=e=>cyrb53(e.key());
+
+/* ---------- agents: the baseline bot sees exactly the same view grid ---------- */
+function botAnswer(e,i,c,mode){
+  if(mode==='plan')return'{"notes":"規則機器人：找視野內最近的食物；沒有食物就往空間最大的方向走。"}';
+  const R=c.R,g=viewGrid(e,i,R),N=2*R+1,s=e.snakes[i],D=Engine.D,O=Engine.O;
+  const free=(x,y)=>x>=0&&y>=0&&x<N&&y<N&&(g[y][x]==='.'||g[y][x]==='*');
+  const prev=new Map([[R+','+R,null]]),q=[[R,R]];let goal=null;
+  while(q.length){const [x,y]=q.shift();if(g[y][x]==='*'){goal=[x,y];break}for(const d of'UDLR'){if(x===R&&y===R&&d===O[s.dir])continue;const nx=x+D[d][0],ny=y+D[d][1],k=nx+','+ny;if(!prev.has(k)&&free(nx,ny)){prev.set(k,[x,y,d]);q.push([nx,ny])}}}
+  let path='';
+  if(goal){let k=goal[0]+','+goal[1];while(prev.get(k)){const [px,py,d]=prev.get(k);path=d+path;k=px+','+py}}
+  else{
+    let best='',bn=-1;
+    for(const d of'UDLR'){if(d===O[s.dir])continue;const sx=R+D[d][0],sy=R+D[d][1];if(!free(sx,sy))continue;const seen=new Set([sx+','+sy]),st=[[sx,sy]];while(st.length){const [x,y]=st.pop();for(const dd of'UDLR'){const ax=x+D[dd][0],ay=y+D[dd][1],k=ax+','+ay;if(!seen.has(k)&&free(ax,ay)){seen.add(k);st.push([ax,ay])}}}if(seen.size>bn){bn=seen.size;best=d}}
+    if(best){let x=R,y=R;while(path.length<3&&free(x+D[best][0],y+D[best][1])){x+=D[best][0];y+=D[best][1];path+=best}}
+  }
+  return JSON.stringify({moves:path.slice(0,c.K)});
+}
+
+const G={cfg:null,E:null,A:[],LOG:null,running:false,paused:false,stopReq:false,speed:160,showView:true,sample:null,sampleTried:false,dl:null,envHash:'計算中…',sel:-1,filter:'all',lastVerify:null};
+const num=(id,lo,hi,d)=>{const v=Math.round(+$(id).value);return isFinite(v)&&$(id).value!==''?Math.max(lo,Math.min(hi,v)):d};
+function readCfg(){
+  const players=SLOTS.map((s,i)=>({id:s.id,color:s.color,type:$('#p'+i+'t').value,hint:$('#p'+i+'h').value.trim()})).filter(p=>p.type!=='off');
+  return{seed:num('#sSeed',0,4294967295,1),W:num('#sW',12,40,24),T:num('#sT',20,500,150),R:num('#sR',1,10,4),B:num('#sB',1,300,30),K:num('#sK',1,40,8),C:num('#sC',0,3000,300),L:num('#sL',40,6000,500),F:num('#sF',1,40,6),par:num('#sPar',1,4,2),plan:$('#sPlan').checked,players};
+}
+const engCfg=c=>({W:c.W,H:c.W,seed:c.seed,ticks:c.T,food:c.F,ids:c.players.map(p=>p.id)});
+function reset(){
+  G.stopReq=true;G.running=false;G.cfg=readCfg();
+  if(!G.cfg.players.length){$('#p0t').value='bot';G.cfg=readCfg()}
+  G.E=new Engine(engCfg(G.cfg));
+  G.A=G.cfg.players.map(p=>({...p,calls:0,plans:0,planDone:false,voids:0,errs:0,queue:'',notes:'',moves:0,inC:0,outC:0}));
+  G.LOG={ticks:[],calls:[],start:hashE(G.E)};G.paused=false;G.finished=false;G.sel=-1;G.lastVerify=null;
+  $('#flt').innerHTML='<option value="all">全部參賽者</option>'+G.cfg.players.map(p=>'<option value="'+p.id+'">'+p.id+'・'+TYPES[p.type]+'</option>').join('');G.filter='all';
+  $('#detail').innerHTML='<p class="sample">選一列呼叫紀錄，這裡會顯示環境送出的觀測內容與 AI 的原始回覆。</p>';
+  setStatus('按「開始」進行比賽');renderAll();
+}
+
+/* ---------- referee loop ---------- */
+function logCall(L,e,a,mode,input,raw,v,counted){
+  L.calls.push({t:e.tick,id:a.id,type:a.type,kind:mode==='plan'?'開局':'決策',ok:!!v.ok,reason:v.reason||'',moves:v.moves||'',counted,inLen:input.length,outLen:raw.length,inHash:cyrb53(input),outHash:cyrb53(raw),input,output:raw});
+}
+async function decide(i,mode){
+  const a=G.A[i],e=G.E,c=G.cfg,L=G.LOG;
+  const input=observe(e,i,{notes:a.notes,used:a.calls,mode},c)+(a.hint?'\n你的操作者給的策略提示：'+a.hint:'');
+  let raw='',trunc=false;
+  if(a.type==='bot')raw=botAnswer(e,i,c,mode);
+  else{
+    if(!G.sample)return'fatal';
+    try{const r=await G.sample(input,{modelTier:a.type,cache:false});raw=(r&&r.text)||'';trunc=!!(r&&r.truncated)}
+    catch(err){
+      if(err&&err.code==='rate_limited')return'rate';
+      if(err&&err.code==='not_granted')return'fatal';
+      a.errs++;if(mode==='plan')a.planDone=true;logCall(L,e,a,mode,input,'',{ok:false,reason:'平台錯誤，不計次：'+((err&&err.message)||'')},false);return'err';
+    }
+  }
+  const v=trunc?{ok:false,reason:'回覆被平台截斷'}:validate(raw,c,mode);
+  if(mode==='move')a.calls++;else{a.plans++;a.planDone=true}
+  a.inC+=input.length;a.outC+=raw.length;
+  if(v.ok){if(mode==='move'){a.queue=v.moves;a.moves+=v.moves.length}if(v.notes!==null)a.notes=v.notes}else a.voids++;
+  logCall(L,e,a,mode,input,raw,v,mode==='move');
+  return'ok';
+}
+async function pool(tasks,n){const out=new Array(tasks.length);let k=0;await Promise.all(Array.from({length:Math.min(n,tasks.length)},async()=>{while(k<tasks.length){const j=k++;out[j]=await tasks[j]()}}));return out}
+const stopCode=r=>r.includes('fatal')?'fatal':r.includes('rate')?'rate':null;
+async function step(){
+  const e=G.E,c=G.cfg,A=G.A,L=G.LOG;
+  if(e.over())return'over';
+  if(c.plan&&e.tick===0){
+    const idx=A.map((a,i)=>i).filter(i=>!A[i].planDone);
+    if(idx.length){setStatus('開局策略規劃中…');const bad=stopCode(await pool(idx.map(i=>()=>decide(i,'plan')),c.par));if(G.E!==e)return'stale';renderCalls();if(bad)return bad}
+  }
+  const need=e.snakes.map((s,i)=>i).filter(i=>e.snakes[i].alive&&!A[i].queue.length&&A[i].calls<c.B);
+  if(need.length){
+    if(need.some(i=>A[i].type!=='bot'))setStatus('等待 '+need.map(i=>e.snakes[i].id).join('、')+' 決策…');
+    const bad=stopCode(await pool(need.map(i=>()=>decide(i,'move')),c.par));if(G.E!==e)return'stale';renderCalls();if(bad)return bad;
+  }
+  const mv=e.snakes.map((s,i)=>{if(!s.alive||!A[i].queue)return null;const m=A[i].queue[0];A[i].queue=A[i].queue.slice(1);return m});
+  e.step(mv);
+  L.ticks.push({t:e.tick,m:mv.map(x=>x||'.').join(''),h:hashE(e)});
+  return e.over()?'over':'ok';
+}
+async function run(single){
+  if(G.running)return;
+  if(G.E.over()){finish();return}
+  if(G.A.some(a=>a.type!=='bot')&&!G.sample){setStatus(G.sampleTried?'這個檢視無法呼叫 Claude：請在 claude.ai 開啟此頁，或把參賽者改成規則機器人。':'正在連接 Claude，請稍候再按一次。');return}
+  G.running=true;G.paused=false;G.stopReq=false;ui();
+  const E0=G.E;
+  try{
+    while(true){
+      const r=await step();
+      if(G.E!==E0)return;
+      renderAll();
+      if(r==='rate'){G.paused=true;setStatus('觸發使用量限制，已暫停。稍後按「繼續」，這個回合會重新詢問還沒決策的蛇，回合不會前進。');break}
+      if(r==='fatal'){G.paused=true;setStatus('無法呼叫 Claude：請在 claude.ai 開啟此頁，或把參賽者改成規則機器人。');break}
+      if(r==='over'){finish();break}
+      setStatus('進行中');
+      if(single||G.paused||G.stopReq){if(!single)setStatus('已暫停');break}
+      await sleep(G.speed);
+      if(G.paused||G.stopReq||G.E!==E0){setStatus('已暫停');break}
+    }
+  }finally{if(G.E===E0){G.running=false;ui()}}
+}
+function finish(){
+  G.finished=true;G.lastVerify=replay();
+  const w=ranking()[0];
+  setStatus('比賽結束：'+(w?w.id+' 吃到 '+G.E.snakes[w.i].food+' 個食物':'無人存活'));
+  renderAll();
+}
+function replay(){
+  const e=new Engine(engCfg(G.cfg));
+  if(hashE(e)!==G.LOG.start)return{ok:false,at:0,n:G.LOG.ticks.length};
+  for(let k=0;k<G.LOG.ticks.length;k++){const mv=[...G.LOG.ticks[k].m].map(ch=>ch==='.'?null:ch);e.step(mv);if(hashE(e)!==G.LOG.ticks[k].h)return{ok:false,at:k+1,n:G.LOG.ticks.length}}
+  return{ok:true,n:G.LOG.ticks.length,final:hashE(e)};
+}
+function ranking(){
+  return G.E.snakes.map((s,i)=>({i,id:s.id,food:s.food,life:s.alive?G.E.tick:s.died})).sort((a,b)=>b.food-a.food||b.life-a.life);
+}
+
+/* ---------- drawing ---------- */
+function shade(hex,f){const n=parseInt(hex.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255;return'rgb('+Math.round(r*f)+','+Math.round(g*f)+','+Math.round(b*f)+')'}
+function draw(){
+  const cv=$('#cv'),W=cv.clientWidth,H=cv.clientHeight,dpr=window.devicePixelRatio||1;
+  if(!W||!G.E)return;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  const e=G.E,n=e.W,cs=Math.floor(Math.min(W,H)/n),ox=Math.floor((W-cs*n)/2),oy=Math.floor((H-cs*n)/2);
+  ctx.fillStyle='#120f24';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#16122c';for(let y=0;y<n;y++)for(let x=(y%2);x<n;x+=2)ctx.fillRect(ox+x*cs,oy+y*cs,cs,cs);
+  ctx.save();ctx.beginPath();ctx.rect(ox,oy,cs*n,cs*n);ctx.clip();
+  if(G.showView)e.snakes.forEach((s,i)=>{if(!s.alive)return;const [hx,hy]=s.body[0],R=G.cfg.R,c=G.A[i].color;ctx.fillStyle=c+'14';ctx.fillRect(ox+(hx-R)*cs,oy+(hy-R)*cs,(2*R+1)*cs,(2*R+1)*cs);ctx.strokeStyle=c+'aa';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(ox+(hx-R)*cs+1,oy+(hy-R)*cs+1,(2*R+1)*cs-2,(2*R+1)*cs-2);ctx.setLineDash([])});
+  const p=Math.max(2,Math.round(cs*.2));
+  for(const [x,y] of e.food){ctx.fillStyle='#ff8a3d';ctx.fillRect(ox+x*cs+p,oy+y*cs+p,cs-2*p,cs-2*p);ctx.fillStyle='#ffe0c4';ctx.fillRect(ox+x*cs+p,oy+y*cs+p,Math.max(2,(cs-2*p)/3),Math.max(2,(cs-2*p)/3));ctx.fillStyle='#62c94a';ctx.fillRect(ox+x*cs+cs/2-1,oy+y*cs+p-Math.max(2,p/1.5),Math.max(2,cs/8),Math.max(2,p/1.5))}
+  e.snakes.forEach((s,i)=>{
+    const c=G.A[i].color;
+    if(!s.alive){if(s.at){const [x,y]=s.at;ctx.strokeStyle=c;ctx.globalAlpha=.6;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(ox+x*cs+3,oy+y*cs+3);ctx.lineTo(ox+x*cs+cs-3,oy+y*cs+cs-3);ctx.moveTo(ox+x*cs+cs-3,oy+y*cs+3);ctx.lineTo(ox+x*cs+3,oy+y*cs+cs-3);ctx.stroke();ctx.globalAlpha=1}return}
+    const L=s.body.length;
+    for(let k=L-1;k>=0;k--){const [x,y]=s.body[k];ctx.fillStyle=k?shade(c,.85-.35*k/L):c;ctx.fillRect(ox+x*cs+1,oy+y*cs+1,cs-2,cs-2);if(k){ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(ox+x*cs+1,oy+y*cs+1,cs-2,Math.max(1,cs/7))}}
+    const [hx,hy]=s.body[0],[dx,dy]=Engine.D[s.dir],es=Math.max(2,Math.round(cs/5)),cx=ox+hx*cs+cs/2,cy=oy+hy*cs+cs/2,off=cs*.22;
+    ctx.fillStyle='#120f24';
+    for(const sg of[-1,1]){const ex=cx+dx*off+(dy?sg*off:0)-es/2,ey=cy+dy*off+(dx?sg*off:0)-es/2;ctx.fillRect(ex,ey,es,es)}
+  });
+  ctx.restore();
+}
+const ro=new ResizeObserver(()=>draw());ro.observe($('#cv'));
+
+/* ---------- panels ---------- */
+function setStatus(t){$('#status').textContent=t}
+function ui(){
+  const started=G.E&&(G.E.tick>0||G.LOG.calls.length>0),locked=G.running||(started&&!G.finished);
+  $('#run').textContent=G.finished?'已結束':started?'繼續':'開始';$('#run').disabled=G.running||G.finished;
+  $('#pause').disabled=!G.running;$('#one').disabled=G.running||G.finished;
+  document.querySelectorAll('#setup input,#setup select').forEach(el=>el.disabled=locked);
+  $('#cfgImp').disabled=locked;
+}
+function renderScore(){
+  const e=G.E,c=G.cfg;
+  $('#score').innerHTML=G.A.map((a,i)=>{
+    const s=e.snakes[i],pct=Math.round(100*a.calls/c.B);
+    return'<div class="card'+(s.alive?'':' dead')+'" style="--c:'+a.color+'"><div class="ch"><span class="tag px">'+a.id+'</span><b>'+esc(TYPES[a.type])+'</b><span class="st">'+(s.alive?'存活':'第 '+s.died+' 回合'+esc(s.cause))+'</span></div>'+
+      '<div class="big"><span class="n px">'+s.food+'</span>食物・長度 '+(s.alive?s.body.length:0)+'</div>'+
+      '<div class="meter"><i style="width:'+pct+'%"></i></div><div class="ml"><span>呼叫 '+a.calls+'/'+c.B+'</span><span>作廢 '+a.voids+(a.errs?'・平台錯誤 '+a.errs:'')+'</span></div>'+
+      '<div class="q">佇列 <code>'+(esc(a.queue)||'—')+'</code></div>'+
+      (a.type==='bot'?'':'<div class="notes">'+(a.notes?esc(a.notes):'筆記是空的')+'</div>')+
+      '<button class="lnk" data-see="'+a.id+'">看 '+a.id+' 最近一次的輸入與輸出</button></div>';
+  }).join('');
+}
+function renderCalls(){
+  const rows=G.LOG.calls.map((x,k)=>({x,k})).filter(o=>G.filter==='all'||o.x.id===G.filter).reverse().slice(0,300);
+  $('#ctab').innerHTML=rows.length?rows.map(({x,k})=>'<tr data-ci="'+k+'" tabindex="0"'+(k===G.sel?' class="on"':'')+'><td class="px">'+x.t+'</td><td>'+x.id+'</td><td>'+x.kind+'</td><td class="'+(x.ok?'okc':'badc')+'">'+(x.ok?'有效':esc(x.reason))+'</td><td class="px">'+(esc(x.moves)||'—')+'</td><td class="num">'+x.inLen+'</td><td class="num">'+x.outLen+'</td></tr>').join(''):'<tr><td colspan="7">還沒有呼叫</td></tr>';
+}
+function showCall(k){
+  const x=G.LOG.calls[k];if(!x)return;G.sel=k;
+  $('#detail').innerHTML='<p style="margin:0"><b>'+x.id+'・'+esc(TYPES[x.type])+'・第 '+x.t+' 回合'+x.kind+'</b>　'+(x.ok?'<span class="okc">有效</span>':'<span class="badc">'+esc(x.reason)+'</span>')+(x.counted?'':'（不計入呼叫上限）')+'</p>'+
+    '<p class="sample">輸入雜湊 '+x.inHash+'・輸出雜湊 '+x.outHash+'</p>'+
+    '<b>環境送出的觀測（'+x.inLen+' 字）</b><pre class="io">'+esc(x.input)+'</pre><b>原始回覆（'+x.outLen+' 字）</b><pre class="io">'+esc(x.output||'（空白）')+'</pre>';
+  renderCalls();
+}
+function renderReport(){
+  const e=G.E,c=G.cfg,rk=ranking();
+  $('#rtab').innerHTML=rk.map((r,n)=>{const a=G.A[r.i],s=e.snakes[r.i],tc=a.calls+a.plans;return'<tr><td class="px">'+(n+1)+'</td><td><b style="color:'+a.color+'">'+a.id+'</b></td><td>'+esc(TYPES[a.type])+'</td><td class="num px">'+s.food+'</td><td>'+(s.alive?'到第 '+e.tick+' 回合':'第 '+s.died+' 回合・'+esc(s.cause))+'</td><td class="num">'+a.calls+'/'+c.B+'</td><td class="num">'+a.voids+'</td><td class="num">'+(a.calls?(a.moves/a.calls).toFixed(1):'—')+'</td><td class="num">'+(tc?Math.round(a.inC/tc):'—')+'</td><td class="num">'+(tc?Math.round(a.outC/tc):'—')+'</td><td class="num">'+a.notes.length+'</td></tr>'}).join('');
+  const w=rk[0],v=G.lastVerify;
+  $('#repTitle').textContent=G.finished&&w?G.A[w.i].id+'（'+TYPES[G.A[w.i].type]+'）以 '+e.snakes[w.i].food+' 個食物拿下第一':'驗證報告';
+  $('#repLead').textContent=G.finished?'比賽已結束，以下是成績與獨立重播的結果。':'比賽進行到第 '+e.tick+' 回合。結束後自動重播驗證，也可以現在按「立即重播驗證」。';
+  $('#verify').innerHTML=
+    '<div class="vb"><b>環境程式碼 SHA-256</b><code>'+esc(G.envHash)+'</code><br>Engine、viewGrid、observe、validate 四個函式的原始碼。原始碼全文寫在下載的報告裡，可自行重算。</div>'+
+    '<div class="vb"><b>亂數種子與設定</b>種子 <code>'+c.seed+'</code>・設定雜湊 <code>'+cyrb53(JSON.stringify(c))+'</code><br>地圖 '+c.W+'×'+c.W+'、'+c.T+' 回合、視野半徑 '+c.R+'、呼叫上限 '+c.B+'、每次 '+c.K+' 步、筆記 '+c.C+' 字、回覆 '+c.L+' 字。</div>'+
+    (v?'<div class="vb '+(v.ok?'pass':'fail')+'"><b>重播驗證</b>'+(v.ok?'只用動作日誌的 '+v.n+' 個回合指令與種子重跑引擎，每回合狀態雜湊 '+v.n+'/'+v.n+' 一致。最終狀態 <code>'+v.final+'</code>。':'在第 '+v.at+' 回合不一致，這場結果不可信。')+'</div>':'<div class="vb"><b>重播驗證</b>尚未執行。</div>')+
+    '<div class="vb"><b>環境與 AI 的界線</b>引擎的 step() 每回合只收到每條蛇一個方向字元（或「無」）。AI 的文字只進入驗證器與日誌，'+G.LOG.calls.length+' 筆呼叫都留有輸入與輸出雜湊。重播一致代表比賽結果只取決於這些指令。</div>';
+}
+function renderAll(){$('#tick').textContent=G.E.tick+' / '+G.E.T;draw();renderScore();renderCalls();renderReport();ui()}
+function reportJSON(){
+  const e=G.E;
+  return JSON.stringify({產生時間:new Date().toLocaleString(),環境程式碼SHA256:G.envHash,環境原始碼:ENV_SRC,設定:G.cfg,初始狀態雜湊:G.LOG.start,重播驗證:G.lastVerify||replay(),
+    成績:ranking().map(r=>{const a=G.A[r.i],s=e.snakes[r.i];return{蛇:a.id,控制者:TYPES[a.type],策略提示:a.hint,食物:s.food,存活:s.alive,死亡回合:s.died,死因:s.cause,呼叫:a.calls,開局呼叫:a.plans,作廢:a.voids,平台錯誤:a.errs,送出步數:a.moves,最終筆記:a.notes}}),
+    回合日誌:G.LOG.ticks,呼叫紀錄:G.LOG.calls},null,1);
+}
+
+/* ---------- players ---------- */
+$('#pls').innerHTML=SLOTS.map((s,i)=>'<div class="pl" style="--c:'+s.color+'"><span class="tag px">'+s.id+'</span><select id="p'+i+'t" aria-label="'+s.id+' 的控制者">'+Object.entries(TYPES).map(([k,v])=>'<option value="'+k+'"'+(DEF[i]===k?' selected':'')+'>'+v+'</option>').join('')+'</select><input id="p'+i+'h" placeholder="策略提示（選填），例如：保守求生，避開其他蛇頭" aria-label="'+s.id+' 的策略提示"></div>').join('');
+
+/* ---------- config export / import ---------- */
+const CFG_MAP={seed:'#sSeed',W:'#sW',T:'#sT',R:'#sR',B:'#sB',K:'#sK',C:'#sC',L:'#sL',F:'#sF',par:'#sPar'};
+function cfgJSON(){
+  const c=readCfg(),o={format:'snake-arena-config',version:1};
+  for(const k of Object.keys(CFG_MAP))o[k]=c[k];
+  o.plan=c.plan;o.slots=SLOTS.map((s,i)=>({id:s.id,type:$('#p'+i+'t').value,hint:$('#p'+i+'h').value}));
+  return JSON.stringify(o,null,1);
+}
+function applyCfg(text){
+  let j;try{j=JSON.parse(text)}catch(e){setStatus('設定檔不是有效的 JSON');return}
+  const src=j&&j.format==='snake-arena-config'?j:j&&j.設定&&typeof j.設定==='object'?{...j.設定,slots:j.設定.players||[]}:null;
+  if(!src){setStatus('檔案格式不符：需要本頁匯出的設定或賽後報告');return}
+  for(const [k,sel] of Object.entries(CFG_MAP))if(src[k]!==undefined&&Number.isFinite(+src[k]))$(sel).value=Math.round(+src[k]);
+  if(typeof src.plan==='boolean')$('#sPlan').checked=src.plan;
+  if(Array.isArray(src.slots))SLOTS.forEach((s,i)=>{const p=src.slots.find(x=>x&&x.id===s.id);$('#p'+i+'t').value=p&&TYPES[p.type]?p.type:'off';$('#p'+i+'h').value=p&&typeof p.hint==='string'?p.hint.slice(0,300):''});
+  reset();setStatus('已匯入設定，種子 '+G.cfg.seed);
+}
+$('#cfgExp').onclick=async()=>{
+  const data=cfgJSON();
+  if(G.dl){try{await G.dl.save({filename:'snake-arena-config-'+readCfg().seed+'.json',data});setStatus('已送出下載');return}catch(e){}}
+  try{await navigator.clipboard.writeText(data);setStatus('無法下載，已改為複製設定 JSON')}catch(e){setStatus('無法下載也無法複製')}
+};
+$('#cfgImp').onclick=()=>$('#cfgFile').click();
+$('#cfgFile').addEventListener('change',async e=>{e.stopPropagation();const f=e.target.files[0];e.target.value='';if(f)applyCfg(await f.text())});
+
+/* ---------- events ---------- */
+$('#run').onclick=()=>run(false);
+$('#one').onclick=()=>run(true);
+$('#pause').onclick=()=>{G.paused=true;setStatus('這個回合結束後暫停')};
+$('#reset').onclick=()=>reset();
+$('#reseed').onclick=()=>{if(G.running)return;$('#sSeed').value=Math.floor(Math.random()*1e9);reset()};
+$('#speed').oninput=e=>G.speed=+e.target.value;
+$('#view').onchange=e=>{G.showView=e.target.checked;draw()};
+$('#setup').addEventListener('change',()=>{if(!G.running)reset()});
+$('#flt').onchange=e=>{G.filter=e.target.value;renderCalls()};
+$('#ctab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-ci]');if(tr)showCall(+tr.dataset.ci)});
+$('#ctab').addEventListener('keydown',e=>{const tr=e.target.closest('tr[data-ci]');if(tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();showCall(+tr.dataset.ci)}});
+$('#score').addEventListener('click',e=>{const b=e.target.closest('[data-see]');if(!b)return;const id=b.dataset.see;let k=-1;G.LOG.calls.forEach((x,j)=>{if(x.id===id)k=j});G.filter=id;$('#flt').value=id;if(k>=0)showCall(k);else renderCalls();$('#logs').scrollIntoView({behavior:'smooth'})});
+$('#vnow').onclick=()=>{G.lastVerify=replay();renderReport()};
+$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(reportJSON());setStatus('報告 JSON 已複製')}catch(e){setStatus('無法複製到剪貼簿')}};
+$('#dl').onclick=async()=>{
+  if(!G.dl){setStatus('這個檢視不能下載檔案，改用「複製報告 JSON」');return}
+  try{await G.dl.save({filename:'snake-arena-'+G.cfg.seed+'.json',data:reportJSON()});setStatus('已送出下載')}catch(e){setStatus('下載被取消或失敗')}
+};
+
+reset();
+sha256(ENV_SRC).then(h=>{G.envHash=h;renderReport()});
+(async()=>{
+  if(!(window.claude&&claude.use)){G.sampleTried=true;return}
+  const t=sleep(12000).then(()=>null);
+  try{G.sample=await Promise.race([claude.use('sample'),t])}catch(e){}
+  G.sampleTried=true;
+  try{G.dl=await Promise.race([claude.use('downloads'),sleep(8000).then(()=>null)])}catch(e){}
+  $('#dl').disabled=!G.dl;
+})();
+}
+</script>
+</body>
+</html>
