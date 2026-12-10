@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.0.0">
+<meta name="app-version" content="1.1.0-beta.1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -198,6 +198,16 @@ pre.p{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border:
 .goal{font-size:13px;color:var(--mute);margin-top:4px}
 .clock{font:700 14px/1 "Space Grotesk",monospace;color:var(--pinkInk);vertical-align:2px;margin-left:6px}
 pre.p.rep{max-height:none;font:15px/1.75 Inter,"Noto Sans TC",sans-serif}
+body.exam .app{display:none}
+#exam{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+#exam[hidden]{display:none}
+#exam .xh{padding:12px max(16px,2vw);border-bottom:1px solid var(--line);background:var(--soft)}
+#exam .xh h1{margin:0;font:700 22px/1.15 "Space Grotesk","Noto Sans TC",sans-serif}
+#exam .xh p{margin:4px 0 0;font-size:14px;color:var(--mute);white-space:pre-wrap}
+#exam .xh .me{color:var(--ink);font-weight:600}
+#exam .xst{margin-top:6px;font-size:14px;color:var(--pinkInk);font-weight:600;min-height:20px}
+.roster{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:14px}
+.roster span{display:flex;gap:6px;align-items:center}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:14px;z-index:9;max-width:90vw}
 @media(max-width:640px){.rl,.two{grid-template-columns:minmax(0,1fr)}.rlist{flex-direction:row;overflow-x:auto}.ri{flex:none}}
 </style>
@@ -247,6 +257,11 @@ pre.p.rep{max-height:none;font:15px/1.75 Inter,"Noto Sans TC",sans-serif}
   <div class="db"><p id="askTx" style="margin:6px 0;font-size:17px"></p></div>
   <div class="df"><button class="btn" value="no">取消</button><button class="btn pri" value="yes">確定</button></div>
 </form></dialog>
+<div id="exam" hidden>
+  <div class="xh" id="xh"></div>
+  <div class="chat" id="xchat" aria-live="polite"></div>
+  <div class="comp"><form id="xform"><textarea id="xinp" maxlength="1000" placeholder="輸入你的回應，Enter 送出、Shift+Enter 換行" aria-label="你的發言"></textarea><button class="btn pri" id="xsend" type="submit" style="min-height:46px">送出</button></form></div>
+</div>
 <div id="toast" hidden></div>
 <input type="file" id="impFile" accept=".json,application/json" hidden>
 <input type="file" id="imgIn" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
@@ -279,6 +294,7 @@ const store={db:null,uid:null,mode:'memory',q:Promise.resolve(),
   async init(){
     let db=null,user=null;
     try{if(window.claude&&claude.use){const t=sleep(9000).then(()=>null);[db,user]=await Promise.all([Promise.race([claude.use('db'),t]),Promise.race([claude.use('user'),t])])}}catch(e){}
+    this.user=user;
     if(db&&user){try{this.uid=await user.id();if(this.uid){this.db=db;this.mode='db';return}}catch(e){}}
     try{localStorage.setItem('mrc_t','1');localStorage.removeItem('mrc_t');this.mode='local'}catch(e){this.mode='memory'}
   },
@@ -328,8 +344,9 @@ function saveRoom(r){
 const flushAll=()=>Object.keys(saveT).forEach(id=>{const r=S.rooms.find(x=>x.id===id);if(r)flushRoom(r)});
 addEventListener('pagehide',flushAll);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAll()});
-function addMsg(r,m){m.id=nid();m.t=Date.now();r.messages.push(m);saveRoom(r);if(r.id===S.cur)renderChat()}
-const addSys=(r,text,round)=>addMsg(r,{who:'sys',text,round:round||null});
+function addMsg(r,m){m.id=nid();m.t=Date.now();r.messages.push(m);saveRoom(r);if(r.exam&&!m.hostOnly)mirror(r,m);if(r.id===S.cur)renderChat()}
+// In an examinee room, system notes stay with the host unless marked public (pub).
+const addSys=(r,text,round,pub)=>addMsg(r,{who:'sys',text,round:round||null,...(r.exam&&!pub?{hostOnly:true}:{})});
 
 /* ---------- images: shrunk in the page, kept in the viewer's private storage ---------- */
 const IMG_RE=/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
@@ -413,7 +430,7 @@ function buildPrompt(r,role,nudge,att){
 '4. 記憶裡的立場、承諾與恩怨要延續，不要每次都像第一次見面。',
 '',
 '【你現在要做的事】',
-nudge?hostLabel(r)+'點名要你發言，請回應。':'判斷此刻你要不要發言。真實對話裡不是每個人都回應每一句：沒有新觀點、不在你的專長、或你剛說過話時，可以沉默。',
+nudge?(r.exam?'輪到你發言了，請回應。':hostLabel(r)+'點名要你發言，請回應。'):'判斷此刻你要不要發言。真實對話裡不是每個人都回應每一句：沒有新觀點、不在你的專長、或你剛說過話時，可以沉默。',
 '若發言，依你的發言習慣決定說一句或幾句，可分成 1 到 3 則訊息。只以你的角色身分說話，不替別人發言，不寫動作或旁白，不提到你是 AI 或這些指示。使用繁體中文（台灣用語），除非你的設定另有規定。',
 ...(r.thoughtsOn!==false?['不論發不發言，都寫下你此刻心裡真正的想法（thought）：一到兩句，可以和你說出口的不同，例如你對某人的真實評價、你在盤算什麼、你忍住沒說的話。']:[]),
 '只回覆一個 JSON，不要其他文字：{'+(r.thoughtsOn!==false?'"thought": "此刻心裡的想法", ':'')+'"urgency": 0 到 10 的整數（0 = 不發言，10 = 非說不可）, "messages": ["第一則", "第二則"]}'
@@ -466,11 +483,12 @@ const thHtml=th=>{const ro=getRole(th.roleId);return '<div class="th" style="--c
 function endRoom(r,msg){
   if(r.status!=='open')return;
   if(r.id===S.cur)S.paused=true;
-  r.status='ended';if(msg)addSys(r,msg);else saveRoom(r);
+  r.status='ended';if(msg)addSys(r,msg,null,true);else saveRoom(r);examSession(r,{state:'ended'});
   renderAll();if(r.id===S.cur&&!document.querySelector('dialog[open]'))openEnd(r);
 }
 function tick(){
   for(const r of S.rooms){if(r.status==='open'&&r.limitMin&&r.startedAt&&!r.timeUp&&timeLeft(r)<=0){r.timeUp=true;endRoom(r,'時間到：'+r.limitMin+' 分鐘的討論時間結束')}}
+  if(X.on){const s=X.session;if(s&&s.startedAt&&s.limitMin&&s.state==='open')drawCand();return}
   const el=$('#clock'),r=room();if(!el||!r)return;
   const left=timeLeft(r);
   el.textContent=!r.limitMin||r.status!=='open'?'':left==null?'限時 '+r.limitMin+' 分，你發言後開始':'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0');
@@ -545,7 +563,8 @@ async function runFloor(){
 function send(){
   const r=room(),t=$('#inp').value.trim();if(!r||(!t&&!S.pend.length))return;
   if(r.status!=='open'){toast('聊天室已散會，先按「重新開會」');return}
-  if(r.limitMin&&!r.startedAt){r.startedAt=Date.now();r.timeUp=false;addSys(r,'開始計時：這場討論限時 '+r.limitMin+' 分鐘')}
+  if(r.exam){toast('受試者連線中，只有受試者能在這裡發言');return}
+  startClock(r);
   const imgs=S.pend.map(p=>{S.imgs.set(p.id,{data:p.data,blob:p.blob});store.saveImg(p.id,p.data);return p.id});
   S.pend=[];renderPend();
   const m={who:'user',text:t};if(imgs.length)m.imgs=imgs;
@@ -629,6 +648,7 @@ function renderSide(){
     return '<div class="pc'+(muted?' muted':'')+(S.thinking.has(p.id)?' thinking':'')+'" data-id="'+esc(p.id)+'" style="--c:'+color(p.color)+'"><div class="av">'+esc(p.name.slice(0,1))+'</div><div><div class="nm">'+esc(p.name)+'</div><div class="st">'+(muted?'禁言中':'Claude '+(TIERS[p.tier]||'標準'))+'</div></div>'+
       '<div class="acts"><button class="btn" data-act="nudge" data-id="'+esc(p.id)+'"'+(r.status!=='open'?' disabled':'')+'>點名</button><button class="btn" data-act="mute" data-id="'+esc(p.id)+'">'+(muted?'解除禁言':'禁言')+'</button><button class="btn" data-act="kick" data-id="'+esc(p.id)+'">移出</button></div></div>';
   }).join('')||'<p class="st">沒有參與者</p>')+'</div></div>'+
+  '<div class="box"><h3>受試模式</h3>'+examBox(r)+'</div>'+
   '<div class="box"><h3>邀請角色</h3><div class="row"><select id="invSel" aria-label="選擇要邀請的角色">'+(out.length?out.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join(''):'<option value="">角色都在場</option>')+'</select><button class="btn" id="invBtn"'+(out.length?'':' disabled')+'>加入</button></div></div>'+
   (r.thoughtsOn===false?'<div class="box"><h3>內心獨白</h3><p style="margin:0">已關閉，可在「場景設定」開啟。</p></div>':'<div class="box"><label class="chk"><input type="checkbox" id="showTh"'+(r.showThoughts?' checked':'')+'>顯示內心獨白</label><p style="margin:0">每輪每個角色都會寫下沒說出口的想法，只有你看得到，也只有他自己下次發言時會記得。</p></div>')+
   '<div class="box"><h3>自動續聊上限</h3><p>主持人每說一次話，角色之間最多自己來回幾輪，之後暫停等你。</p><div class="row"><input type="number" id="maxT" min="1" max="40" value="'+(r.maxTurns||8)+'" aria-label="自動續聊上限"> 輪</div></div>'+
@@ -636,7 +656,8 @@ function renderSide(){
 }
 function renderStatus(){
   const r=room(),el=$('#stat');
-  $('#send').disabled=!r||r.status!=='open';$('#inp').disabled=!r||r.status!=='open';
+  $('#send').disabled=!r||r.status!=='open'||!!r.exam;$('#inp').disabled=!r||r.status!=='open'||!!r.exam;
+  $('#inp').placeholder=r&&r.exam?'受試者連線中：只有受試者能在這裡發言；你可以點名、禁言或散會':'以主持人身分發言，Enter 送出、Shift+Enter 換行';
   if(!r){el.innerHTML='';return}
   const max=r.maxTurns||8;
   let h='';
@@ -789,7 +810,7 @@ function saveRoomDlg(){
 function createRoom(name,topic,ids,max,extra){
   const r=normRoom({id:nid(),name:name||'新的討論',topic,roleIds:ids,muted:[],status:'open',maxTurns:max||8,created:Date.now(),messages:[],goalAuto:false,thoughtsOn:true,...(extra||{})});
   S.rooms.unshift(r);S.cur=r.id;S.aiTurns=0;S.paused=false;rememberCur();
-  addSys(r,'聊天室開啟，參與者：'+ids.map(id=>getRole(id).name).join('、'));renderAll();return r;
+  addSys(r,'聊天室開啟，參與者：'+ids.map(id=>getRole(id).name).join('、'),null,true);renderAll();return r;
 }
 function rememberCur(){try{localStorage.setItem('mrc_cur',S.cur||'')}catch(e){}}
 async function endMeeting(){
@@ -1251,6 +1272,140 @@ $('#docFileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.
 $('#cvFileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;S.conv.text=(await f.text()).slice(0,200000);drawConv()});
 document.addEventListener('input',e=>{if(e.target.id==='cvText')$('#cvLen').textContent=e.target.value.length+' 字'});
 
+/* ---------- examinee mode: the owner's tab runs every role; the candidate only chats ----------
+   candidate → owner : room presence {exam:{cid,run,say:{n,text}}} (anyone admitted may set presence)
+   owner → candidate : db sessions/<cid> and sessions/<cid>/runs/<run>/log/*  (rules: only the owner writes,
+                       only that candidate and the owner read). Exam offer: db exam/current (everyone reads).
+   Private material (role settings, briefs, documents, thoughts, goal, reports) never leaves the owner's
+   private storage, so nothing private ever reaches the candidate's browser. */
+const H={tpl:null,unsub:null,names:{},waiting:{}};
+const X={on:false,exam:null,cid:null,session:null,log:[],logReady:false,pending:null,n:0,hostOnline:false,room:null,unLog:null};
+function startClock(r){if(r.limitMin&&!r.startedAt){r.startedAt=Date.now();r.timeUp=false;addSys(r,'開始計時：這場討論限時 '+r.limitMin+' 分鐘',null,true);examSession(r,{startedAt:r.startedAt})}}
+function examPath(r){return 'sessions/'+r.exam.cid+'/runs/'+r.exam.run+'/log'}
+function mirror(r,m){
+  if(!store.db)return;
+  const role=m.who!=='user'&&m.who!=='sys'?getRole(m.who):null;
+  const body={t:m.t,who:m.who==='user'?'you':m.who==='sys'?'sys':'role',name:m.who==='user'||m.who==='sys'?'':String(m.name||''),color:role||m.color?color(role?role.color:m.color):'',text:String(m.text||'').slice(0,4000)};
+  if(m.src!=null)body.src=m.src;
+  store.write('exam',()=>store.db.doc(examPath(r)+'/'+m.id).set(body));
+}
+function examSession(r,patch){if(!r.exam||!store.db)return;store.write('exam',()=>store.db.doc('sessions/'+r.exam.cid).update(patch))}
+const examPublic=r=>({title:r.name,topic:r.topic||'',hostName:hostLabel(r),hostAs:r.hostAs||'',limitMin:r.limitMin||0,roster:r.roleIds.map(getRole).filter(Boolean).map(x=>({name:x.name,color:color(x.color)}))});
+async function getRoomNs(){if(S.roomNs!==undefined)return S.roomNs;try{S.roomNs=window.claude&&claude.use?await Promise.race([claude.use('room'),sleep(10000).then(()=>null)]):null}catch(e){S.roomNs=null}return S.roomNs}
+async function examReady(){return !!(store.db&&store.user&&S.isOwner&&await getRoomNs())}
+async function openExam(r){
+  if(!await examReady()){toast('受試模式需要以擁有者身分在 claude.ai 開啟，並能使用共享資料與即時連線');return}
+  if(!S.sample){toast('這個檢視無法呼叫 Claude，角色無法回應');return}
+  S.rooms.forEach(x=>{if(x.examOpen&&x!==r){x.examOpen=false;saveRoom(x)}});
+  r.examOpen=true;saveRoom(r);H.tpl=r.id;
+  await store.write('exam',()=>store.db.doc('exam/current').set({open:true,...examPublic(r),t:Date.now()}));
+  await startHosting();toast('已開放，等待受試者連線');renderSide();
+}
+async function closeExam(){
+  S.rooms.forEach(x=>{if(x.examOpen){x.examOpen=false;saveRoom(x)}});H.tpl=null;
+  if(store.db)await store.write('exam',()=>store.db.doc('exam/current').set({open:false,t:Date.now()}));
+  if(!S.rooms.some(x=>x.exam&&x.status==='open')&&S.roomNs){S.roomNs.presence({examHost:null}).catch(()=>{})}
+  renderSide();
+}
+async function startHosting(){
+  const room=await getRoomNs();if(!room||H.unsub)return;
+  room.presence({examHost:true}).catch(()=>{});
+  H.unsub=room.onPeers(ch=>{for(const p of [...ch.joined,...ch.updated])onCandPeer(p);if(room===S.roomNs)renderSideSoon()},()=>{H.unsub=null});
+}
+let rsT=0;function renderSideSoon(){clearTimeout(rsT);rsT=setTimeout(()=>{if(!document.querySelector('#roomForm input:focus,#side input:focus'))renderSide()},200)}
+function onCandPeer(p){
+  if(p.isMe||p.kind!=='viewer')return;
+  const ex=p.presence&&p.presence.exam;if(!ex||typeof ex!=='object')return;
+  const cid=p.by||(typeof ex.cid==='string'?ex.cid:null);if(!cid||!/^[A-Za-z0-9_.~:@+-]{1,120}$/.test(cid))return;
+  let r=S.rooms.find(x=>x.exam&&x.exam.cid===cid&&x.status==='open');
+  if(!r){
+    const tpl=S.rooms.find(x=>x.id===H.tpl&&x.examOpen);if(!tpl)return;
+    const busy=S.rooms.find(x=>x.exam&&x.status==='open');
+    if(busy){if(!H.waiting[cid]){H.waiting[cid]=1;toast('另一位受試者在等候；先結束目前這場，他重新整理頁面就能開始')}return}
+    r=bindCandidate(tpl,cid);
+  }
+  const say=ex.say;
+  if(say&&typeof say==='object'&&ex.run===r.exam.run&&Number.isFinite(say.n)&&say.n>(r.exam.lastN||0)&&typeof say.text==='string'&&say.text.trim()){
+    r.exam.lastN=say.n;candMessage(r,say.text.trim().slice(0,1000),say.n);
+  }
+}
+function bindCandidate(tpl,cid){
+  const run=nid(),pub=examPublic(tpl);
+  store.write('exam',()=>store.db.doc('sessions/'+cid).set({state:'open',run,...pub,startedAt:null,t:Date.now()}));
+  const r=createRoom(tpl.name+'・受試',tpl.topic,tpl.roleIds.filter(id=>getRole(id)),tpl.maxTurns||8,{
+    hostName:tpl.hostName||'',hostAs:tpl.hostAs||'',docs:JSON.parse(JSON.stringify(tpl.docs||[])),briefs:{...(tpl.briefs||{})},limitMin:tpl.limitMin||0,
+    goal:tpl.goal||'',goalEnd:tpl.goalEnd!==false,goalAuto:tpl.goalAuto!==false,thoughtsOn:tpl.thoughtsOn!==false,exam:{cid,run,lastN:0,tpl:tpl.id,at:Date.now()}});
+  examName(cid);toast('受試者已連線');return r;
+}
+function candMessage(r,text,n){
+  if(r.status!=='open')return;
+  if(r.id!==S.cur){S.cur=r.id;rememberCur();renderChat.done=false;renderAll()}
+  startClock(r);addMsg(r,{who:'user',text,src:n});
+  S.aiTurns=0;S.paused=false;runFloor();
+}
+async function examName(cid){
+  if(H.names[cid]!==undefined||!store.user||!store.user.profiles)return;H.names[cid]='';
+  try{const ps=await store.user.profiles([cid]);H.names[cid]=(ps[cid]&&ps[cid].name)||''}catch(e){}renderSide();
+}
+function examBox(r){
+  if(r.exam){examName(r.exam.cid);const on=S.roomNs&&S.roomNs.peers().some(p=>!p.isMe&&(p.by===r.exam.cid||(p.presence&&p.presence.exam&&p.presence.exam.cid===r.exam.cid)));
+    return '<p>受試者：'+esc(H.names[r.exam.cid]||'（名字未提供）')+'・'+(r.status!=='open'?'已結束':on?'在線':'離線')+'</p><p>只有受試者能在這裡發言。他看得到公開對話，看不到角色設定、資料、私下交代、內心獨白與報告。</p>'+(r.status==='open'?'<button class="btn" id="endBtn">結束這場</button>':'')}
+  if(r.examOpen)return '<p class="ok" style="margin-bottom:8px">已開放，等待受試者連線。</p><p>受試者要以 email 受邀，用自己的帳號打開這個成品。這個分頁要保持開啟，角色都在這裡執行，費用由你負擔。</p><button class="btn" id="examClose">關閉開放</button>';
+  return '<p>把這個聊天室當作場景範本開放給受試者。每位受試者會得到一份新的聊天室複本。受試者看得到：場景與背景、他的稱呼與身分、在場角色的名字與公開對話。</p><button class="btn" id="examOpen"'+(S.isOwner&&store.db?'':' disabled title="需要以擁有者身分在 claude.ai 開啟"')+'>開放受試</button>';
+}
+
+/* candidate side */
+async function maybeCandidate(){
+  if(S.isOwner||!store.db)return false;
+  let ex=null;try{const s=await withTimeout(store.db.doc('exam/current').get(),10000);ex=s.exists?s.data():null}catch(e){}
+  if(!ex||!ex.open)return false;
+  X.on=true;X.exam=ex;X.cid=store.uid;
+  try{X.n=+localStorage.getItem('mrc_exam_n_'+X.cid)||0}catch(e){}
+  document.body.classList.add('exam');$('#exam').hidden=false;
+  store.db.doc('exam/current').onSnapshot(s=>{if(s.exists){X.exam=s.data();drawCand()}},()=>{});
+  store.db.doc('sessions/'+X.cid).onSnapshot(s=>{
+    const prev=X.session&&X.session.run;X.session=s.exists?s.data():null;
+    const run=X.session&&X.session.run;
+    if(run!==prev){if(X.unLog)X.unLog();X.unLog=null;X.log=[];X.logReady=false;X.pending=null;
+      if(run)X.unLog=store.db.collection('sessions/'+X.cid+'/runs/'+run+'/log').orderBy('t').onSnapshot(q=>{
+        X.log=q.docs.map(d=>d.data());X.logReady=!q.metadata.fromCache||X.log.length>0;
+        if(X.pending&&X.log.some(m=>m.src===X.pending.n))X.pending=null;drawCand()},()=>{})}
+    drawCand();
+  },()=>{});
+  X.room=await getRoomNs();
+  if(X.room){X.room.presence({exam:{cid:X.cid,hello:true}}).catch(()=>{});X.room.onPeers(ch=>{X.hostOnline=ch.peers.some(p=>!p.isMe&&p.presence&&p.presence.examHost===true);drawCand()},()=>{X.room=null;drawCand()})}
+  drawCand();return true;
+}
+function candCanSend(){const s=X.session;return !!(X.room&&s&&s.state==='open'&&s.run&&X.logReady&&!X.pending)}
+function drawCand(){
+  const s=X.session,ex=s||X.exam||{},left=s&&s.startedAt&&s.limitMin?Math.max(0,s.startedAt+s.limitMin*60000-Date.now()):null;
+  const st=!X.room?'這個檢視無法使用即時連線，請用受邀的帳號登入 claude.ai 後開啟。':!s?(X.exam&&X.exam.open?'等待出題者接受連線…':'目前沒有開放的模擬。'):s.state==='ended'?'這場模擬已結束，謝謝參與。':!X.hostOnline?'出題者目前離線，你的訊息會在他回來後處理。':X.pending?'送出中…':'';
+  $('#xh').innerHTML='<h1>'+esc(ex.title||'模擬對話')+'</h1>'+
+    '<p class="me">你在這場對話中是「'+esc(ex.hostName||'主持人')+'」'+(ex.hostAs?'：'+esc(ex.hostAs):'')+'</p>'+(ex.topic?'<p>'+esc(ex.topic)+'</p>':'')+
+    '<div class="roster">'+(ex.roster||[]).map(x=>'<span style="--c:'+color(x.color)+'"><i class="dot"></i>'+esc(x.name)+'</span>').join('')+'</div>'+
+    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div>';
+  const el=$('#xchat'),atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<80;
+  const rows=X.log.map((m,i)=>{
+    if(m.who==='sys')return '<div class="sys">'+esc(m.text)+'</div>';
+    if(m.who==='you')return '<div class="msg me"><div><div class="who"><span>你</span><time>'+hhmm(m.t)+'</time></div><div class="tx">'+esc(m.text)+'</div></div></div>';
+    const prev=X.log[i-1],cont=prev&&prev.who==='role'&&prev.name===m.name&&m.t-prev.t<60000;
+    return '<div class="msg'+(cont?' cont':'')+'" style="--c:'+color(m.color)+'"><div class="av">'+esc(String(m.name||'?').slice(0,1))+'</div><div><div class="who"><b>'+esc(m.name)+'</b><time>'+hhmm(m.t)+'</time></div><div class="tx">'+esc(m.text)+'</div></div></div>';
+  });
+  if(X.pending)rows.push('<div class="msg me" style="opacity:.6"><div><div class="who"><span>你・送出中</span></div><div class="tx">'+esc(X.pending.text)+'</div></div></div>');
+  el.innerHTML=rows.join('')||'<p class="sys">對話還沒開始。</p>';
+  if(atEnd||!drawCand.done)el.scrollTop=el.scrollHeight;drawCand.done=true;
+  const ok=candCanSend();$('#xsend').disabled=!ok;$('#xinp').disabled=!(X.room&&s&&s.state==='open');
+}
+async function candSend(){
+  const t=$('#xinp').value.trim();if(!t||!candCanSend())return;
+  X.n=Math.max(X.n,...X.log.map(m=>+m.src||0))+1;X.pending={n:X.n,text:t.slice(0,1000)};$('#xinp').value='';
+  try{localStorage.setItem('mrc_exam_n_'+X.cid,String(X.n))}catch(e){}
+  drawCand();
+  try{await X.room.presence({exam:{cid:X.cid,run:X.session.run,say:{n:X.n,text:X.pending.text}}})}catch(e){X.pending=null;toast('送出失敗，請再試一次');drawCand()}
+}
+$('#xform').addEventListener('submit',e=>{e.preventDefault();candSend()});
+$('#xinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();candSend()}});
+
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
   const t=e.target.closest('button,[data-id],#topic');if(!t)return;
@@ -1283,6 +1438,8 @@ document.addEventListener('click',e=>{
     case 'docFile':readRoomForm();$('#docFileIn').click();break;
     case 'goalBtn':{const r=room();if(!r)break;if(S.busy){toast('等這一輪結束後再檢查');break}checkGoal(r,true);break}
     case 'repBtn':openRep();break;
+    case 'examOpen':{const r=room();if(r)openExam(r);break}
+    case 'examClose':closeExam();break;
     case 'repFromEnd':{const id=S.memDraft&&S.memDraft.roomId;$('#dlgEnd').close();openRep(id);break}
     case 'repGo':genReports();break;
     case 'repBack':S.rep.step='setup';drawRep();break;
@@ -1292,7 +1449,7 @@ document.addEventListener('click',e=>{
     case 'expCopy':(async()=>{const x=rolesJSON();if(!x){toast('至少選一個角色');return}try{await navigator.clipboard.writeText(x.data);toast('已複製 '+x.n+' 個角色');$('#dlgExp').close()}catch(e){toast('無法複製到剪貼簿')}})();break;
     case 'expSave':(async()=>{const x=rolesJSON();if(!x){toast('至少選一個角色');return}if(!S.dl){try{await navigator.clipboard.writeText(x.data);toast('無法下載，已改為複製')}catch(e){toast('無法下載也無法複製')}return}const d=new Date();try{await S.dl.save({filename:'multi-role-roles-'+d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()+'.json',data:x.data});toast('已送出下載：'+x.n+' 個角色');$('#dlgExp').close()}catch(e){toast('下載被取消或失敗')}})();break;
     case 'endBtn':endMeeting();break;
-    case 'reopenBtn':{const r=room();r.status='open';S.paused=false;S.aiTurns=0;let t='重新開會';if(r.limitMin&&(r.timeUp||timeLeft(r)===0)){r.startedAt=null;r.timeUp=false;t+='，限時 '+r.limitMin+' 分鐘從下一次發言重新計時'}addSys(r,t);renderAll();break}
+    case 'reopenBtn':{const r=room();r.status='open';S.paused=false;S.aiTurns=0;let t='重新開會';if(r.limitMin&&(r.timeUp||timeLeft(r)===0)){r.startedAt=null;r.timeUp=false;t+='，限時 '+r.limitMin+' 分鐘從下一次發言重新計時'}addSys(r,t,null,true);examSession(r,{state:'open',startedAt:r.startedAt||null});renderAll();break}
     case 'pauseBtn':S.paused=true;renderStatus();toast('這一輪結束後暫停');break;
     case 'resumeBtn':S.paused=false;S.aiTurns=0;runFloor();break;
     case 'invBtn':invite($('#invSel').value);break;
@@ -1337,7 +1494,10 @@ async function boot(){
   S.rooms.sort((a,b)=>b.created-a.created);
   let last='';try{last=localStorage.getItem('mrc_cur')||''}catch(e){}
   S.cur=(S.rooms.find(r=>r.id===last)||S.rooms[0]||{}).id||null;
+  try{S.isOwner=!!(store.user&&await store.user.isOwner())}catch(e){S.isOwner=false}
+  if(await maybeCandidate())return;
   renderAll();
+  if(S.isOwner&&store.db&&S.rooms.some(r=>r.examOpen||(r.exam&&r.status==='open'))){H.tpl=(S.rooms.find(r=>r.examOpen)||{}).id||null;startHosting()}
   try{if(window.claude&&claude.use)S.sample=await Promise.race([claude.use('sample'),sleep(12000).then(()=>null)])}catch(e){}
   S.sampleTried=true;renderStatus();
   try{const lim=S.sample&&S.sample.limits?await S.sample.limits():null;S.imgLimits=lim&&lim.images||null}catch(e){S.imgLimits=null}

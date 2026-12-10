@@ -5,7 +5,9 @@ const fs = require('fs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function load(htmlPath, {sample, imageLimits = null, db = false, storage = {}} = {}) {
+// backend/who: a shared fake platform (tests/lib/platform.js) and this window's account,
+// e.g. {uid: 'u_owner', level: 'owner'}. Without them the page gets no db/user/room, as before.
+function load(htmlPath, {sample, imageLimits = null, storage = {}, backend = null, who = null} = {}) {
   const calls = [], downloads = [];
   const dom = new JSDOM(fs.readFileSync(htmlPath, 'utf8'), {
     url: 'https://example.test/', runScripts: 'dangerously', pretendToBeVisual: true,
@@ -23,9 +25,14 @@ function load(htmlPath, {sample, imageLimits = null, db = false, storage = {}} =
         return {text: await sample(input, opts)};
       };
       s.limits = async () => ({images: imageLimits});
-      w.claude = {use: async n =>
-        n === 'sample' ? s :
-        n === 'downloads' ? {save: async x => { downloads.push(x) }} : null};
+      const ns = {};
+      w.claude = {use: async n => {
+        if (n === 'sample') return s;
+        if (n === 'downloads') return {save: async x => { downloads.push(x) }};
+        if (!backend) return null;
+        if (!(n in ns)) ns[n] = n === 'db' ? backend.dbFor(who) : n === 'user' ? backend.userFor(who) : n === 'room' ? backend.roomFor(who) : null;
+        return ns[n];
+      }};
     }
   });
   const w = dom.window, d = w.document;
