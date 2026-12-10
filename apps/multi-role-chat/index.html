@@ -784,7 +784,7 @@ function saveRoomDlg(){
   $('#dlgRoom').close();$('#inp').focus();
 }
 function createRoom(name,topic,ids,max,extra){
-  const r=normRoom({id:nid(),name:name||'新的討論',topic,roleIds:ids,muted:[],status:'open',maxTurns:max||8,created:Date.now(),messages:[],...(extra||{})});
+  const r=normRoom({id:nid(),name:name||'新的討論',topic,roleIds:ids,muted:[],status:'open',maxTurns:max||8,created:Date.now(),messages:[],goalAuto:false,thoughtsOn:true,...(extra||{})});
   S.rooms.unshift(r);S.cur=r.id;S.aiTurns=0;S.paused=false;rememberCur();
   addSys(r,'聊天室開啟，參與者：'+ids.map(id=>getRole(id).name).join('、'));renderAll();return r;
 }
