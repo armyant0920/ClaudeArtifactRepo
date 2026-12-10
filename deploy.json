@@ -47,10 +47,63 @@
           "url": "https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9",
           "source": "main（tag multi-role/v*）",
           "dataPolicy": "keep-compatible",
-          "sharedLive": "owner"
+          "sharedLive": "owner",
+          "declared": {
+            "db": {},
+            "user": {},
+            "sample": {
+              "images": true
+            },
+            "downloads": {},
+            "ui": {
+              "claims": "all"
+            }
+          }
+        },
+        {
+          "name": "受試模式測試版",
+          "slug": "cd778bd9-45f6-414e-84c1-375a4cd7c565",
+          "url": "https://claude.ai/artifact/SNaCdv3h7AmBnsurLnnKgG",
+          "source": "分支 multi-role/examinee-mode",
+          "dataPolicy": "independent",
+          "sharedLive": "owner",
+          "declared": {
+            "db": {
+              "rules": [
+                {
+                  "path": "exam",
+                  "read": "view",
+                  "write": "owner"
+                },
+                {
+                  "path": "sessions",
+                  "read": "owner",
+                  "write": "owner"
+                },
+                {
+                  "path": "sessions/{self}",
+                  "read": "view",
+                  "write": "owner"
+                }
+              ]
+            },
+            "user": {
+              "scopes": [
+                "profile"
+              ]
+            },
+            "room": {},
+            "sample": {
+              "images": true
+            },
+            "downloads": {},
+            "ui": {
+              "claims": "all"
+            }
+          }
         }
       ],
-      "capabilitiesNote": "受試模式（multi-role/examinee-mode 分支）新增：db 規則（exam 全員可讀、只有擁有者寫；sessions 只有擁有者讀寫，每位受試者只讀得到自己的 sessions/<id>）、room（受試者以 presence 送出發言）、user 的 profile（出題者看得到受試者名字）。正式版成品在合併並發版前仍是舊宣告。"
+      "capabilitiesNote": "目前 capabilities 是 multi-role/examinee-mode 分支的需求；每個成品實際宣告的內容見各自的 declared。正式版合併發版前，要先依 capabilities 重新宣告再發布程式。"
     },
     "snake-arena": {
       "path": "apps/snake-arena/index.html",

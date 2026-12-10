@@ -15,6 +15,8 @@
 | 2026-12-10 21:26 | multi-role | 正式版 | 1796909214-f19e | multi-role/v0.5.0 | |
 | 2026-12-11 06:51 | multi-role | 正式版 | 1796943068-9c02 | multi-role/v1.0.0 (d504785) | 第一個從 git 發布的版本 |
 | 2026-12-11 06:51 | snake | 正式版 | 1796943070-5312 | snake/v1.0.0 (d504785) | 第一個從 git 發布的版本 |
+| 2026-12-11 07:38 | multi-role | 受試模式測試版（新成品） | 1796945910-98a9 | 分支 multi-role/examinee-mode (a0c2383) | 1.1.0-beta.1 |
+| 2026-12-11 07:45 | multi-role | 受試模式測試版 | 1796946337-841c | 同上 | 宣告能力：db 規則（exam、sessions、sessions/{self}）、user(profile)、room、sample(images)、downloads、ui(all) |
 
 git 欄位寫 tag 和 commit；tag 由使用者在本機執行 `scripts/push-tags.sh` 推上 GitHub，commit 才是最終依據。
 
