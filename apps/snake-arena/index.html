@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>貪食蛇策略競技場</title>
 <meta name="claude:search" content="多人貪食蛇 AI 策略競技場：每條蛇由一個 Claude 模型或規則機器人控制，只看得到頭部附近的格子。呼叫次數、每次步數、筆記記憶與回覆長度都由中立的環境程式強制限制，比賽以回合推進。賽後產生報告，用動作日誌與亂數種子重播驗證結果只取決於各 AI 送進環境的指令。外觀是深色像素街機風格。">
+<meta name="app-version" content="1.0.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Silkscreen&display=swap" rel="stylesheet">
@@ -39,6 +40,7 @@ button,select,input{font:inherit;color:inherit}
 <claude-header class="top">
   <h1>貪食蛇策略競技場</h1>
   <p>每條蛇由一個 AI 或規則機器人控制，只看得到頭附近的格子。呼叫次數、每次步數、筆記與回覆長度都由環境程式強制限制。</p>
+  <span id="ver" title="版本" style="color:var(--mute);font-size:13px"></span>
 </claude-header>
 
 <style>
@@ -169,6 +171,7 @@ pre.io{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--board);borde
 <script>
 {
 const $=s=>document.querySelector(s);
+{const v=document.querySelector('meta[name="app-version"]');if(v)$('#ver').textContent='v'+v.content}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const SLOTS=[{id:'A',color:'#ff4f8b'},{id:'B',color:'#38d0ff'},{id:'C',color:'#ffd23f'},{id:'D',color:'#8dff6a'}];

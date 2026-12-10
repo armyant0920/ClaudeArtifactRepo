@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
+<meta name="app-version" content="1.0.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -49,6 +50,7 @@ button{cursor:pointer}
   <button class="btn" id="openConv">匯入對話</button>
   <span class="sp"></span>
   <span class="store" id="store">連線中…</span>
+  <span class="store" id="ver" title="版本"></span>
 </claude-header>
 
 <style>
@@ -256,6 +258,7 @@ pre.p.rep{max-height:none;font:15px/1.75 Inter,"Noto Sans TC",sans-serif}
 <script>
 {
 const $=s=>document.querySelector(s);
+{const v=document.querySelector('meta[name="app-version"]');if(v)$('#ver').textContent='v'+v.content}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
