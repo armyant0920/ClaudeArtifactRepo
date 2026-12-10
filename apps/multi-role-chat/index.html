@@ -748,7 +748,7 @@ function cleanConv(j){
   return{roomName:s(j&&j.roomName,40)||'匯入的對話',topic:s(j&&j.topic,1500),host:hl,roles};
 }
 const escRe=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-const NOISE=[/^(?:上午|下午|AM|PM|am|pm)?\s*\d{1,2}:\d{2}(?::\d{2})?$/,/^已讀(?:\s*\(\d+\))?$/,/已收回訊息/,/^您已收回訊息/,/^[\d.]+\s*[KMG]?B\s*\|\s*\.\w+$/i,/^顯示全部$/,/^\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}日?$/];
+const NOISE=[/^(?:上午|下午|AM|PM|am|pm)?\s*\d{1,2}:\d{2}(?::\d{2})?$/,/^已讀(?:\s*\(\d+\))?$/,/已收回訊息/,/^您已收回訊息/,/^[\d.]+\s*[KMG]?B\s*\|\s*\.\w+$/i,/^顯示全部$/,/^\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}日?\s*(?:[(（]?(?:星期|週|周)?[一二三四五六日天][)）]?)?$/];
 const isTime=l=>NOISE[0].test(l.trim());
 function parseBlocks(text,speakers){
   const host=speakers.find(sp=>sp.host),labelOf=new Map();
