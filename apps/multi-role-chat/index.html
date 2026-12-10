@@ -704,7 +704,7 @@ function clip(t){return t.length<=30000?t:t.slice(0,12000)+'\n……（中間省
 function convPrompt(t){
   return ['以下是一段多人對話紀錄。請分析它，替每位發言者建立角色設定，讓他們能在多角色聊天室裡被重現。',
 '規則：',
-'1. 找出所有發言者。若某位明顯是主持人、提問者或使用者本人（例如「主持人」「我」「User」），把他放在 host，不建立角色。看不出來就設為 null。',
+'1. 找出所有發言者。若某位明顯是主持人、提問者、使用者本人或匯出者（例如「主持人」「我」「User」），把他放在 host，不要放進 roles；但 host 也要和角色一樣寫出 name、persona、skills、style、memory，使用者可能會選擇把他也建成角色。看不出有這種人就設為 null。',
 '2. 每個角色只根據他在對話中的實際言行推斷，看不出來的就寫得保守，不要編造具體經歷：',
 '   persona：人格、立場、在意的事，80 到 200 字。',
 '   skills：他展現出的知識與專長。',
@@ -716,9 +716,9 @@ function convPrompt(t){
 '4. 最多 8 個角色。topic 是這段對話的主題與背景（150 字以內），roomName 是 20 字以內的聊天室名稱。',
 '5. 使用繁體中文（台灣用語）。',
 '6. 每個欄位都必須是一段文字（字串），不可以是陣列或物件。persona、skills、style 不可以留空：就算資訊有限，也要根據他說過的話寫出具體觀察，例如他負責什麼、懂哪些系統與流程、遇到問題時怎麼反應。',
-'7. 有些聊天軟體的匯出格式裡，匯出者自己的訊息沒有署名，而是後面跟著「已讀(N)」。這些是匯出者（通常就是主持人）的發言；若看得出他的名字（例如被別人引用或 @），把名字放進 host.labels。',
+'7. 有些聊天軟體的匯出格式裡，匯出者自己的訊息沒有署名，而是後面跟著「已讀(N)」。這些是匯出者的發言，請把他放在 host；若看得出他的名字（例如被別人引用或 @），把名字放進 host.name 與 host.labels。',
 '只回覆一個 JSON，不要其他文字：',
-'{"roomName":"","topic":"","host":{"labels":[""]},"roles":[{"name":"","labels":[""],"persona":"","skills":"","style":"","memory":""}]}',
+'{"roomName":"","topic":"","host":{"name":"","labels":[""],"persona":"","skills":"","style":"","memory":""},"roles":[{"name":"","labels":[""],"persona":"","skills":"","style":"","memory":""}]}',
 '','對話紀錄：','<<<',clip(t),'>>>'].join('\n');
 }
 function autoMatch(name,labels){
@@ -744,14 +744,20 @@ function cleanConv(j){
       persona:pick(x,['persona','personality','人格','人格與背景','性格','背景']).slice(0,1500),skills:pick(x,['skills','skill','expertise','知識與技能','技能','專長']).slice(0,1500),
       style:pick(x,['style','speakingStyle','發言習慣','說話風格','語氣']).slice(0,1200),memory:pick(x,['memory','記憶']).slice(0,800)};
   });
-  const hl=j&&j.host&&typeof j.host==='object'?arr(j.host.labels):[];
-  return{roomName:s(j&&j.roomName,40)||'匯入的對話',topic:s(j&&j.topic,1500),host:hl,roles};
+  const h=j&&j.host&&typeof j.host==='object'?j.host:null;
+  if(h){
+    const labels=arr(h.labels||h.aliases),name=(pick(h,['name','名字','名稱'])||labels[0]||'我').slice(0,20);if(name!=='我'&&!labels.includes(name))labels.push(name);
+    roles.push({self:true,action:'host',match:null,name,labels,tier:'default',color:COLORS[(S.roles.length+roles.length)%COLORS.length],
+      persona:pick(h,['persona','personality','人格','人格與背景','性格','背景']).slice(0,1500),skills:pick(h,['skills','skill','expertise','知識與技能','技能','專長']).slice(0,1500),
+      style:pick(h,['style','speakingStyle','發言習慣','說話風格','語氣']).slice(0,1200),memory:pick(h,['memory','記憶']).slice(0,800)});
+  }
+  return{roomName:s(j&&j.roomName,40)||'匯入的對話',topic:s(j&&j.topic,1500),roles};
 }
 const escRe=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const NOISE=[/^(?:上午|下午|AM|PM|am|pm)?\s*\d{1,2}:\d{2}(?::\d{2})?$/,/^已讀(?:\s*\(\d+\))?$/,/已收回訊息/,/^您已收回訊息/,/^[\d.]+\s*[KMG]?B\s*\|\s*\.\w+$/i,/^顯示全部$/,/^\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}日?\s*(?:[(（]?(?:星期|週|周)?[一二三四五六日天][)）]?)?$/];
 const isTime=l=>NOISE[0].test(l.trim());
 function parseBlocks(text,speakers){
-  const host=speakers.find(sp=>sp.host),labelOf=new Map();
+  const host=speakers.find(sp=>sp.self)||speakers.find(sp=>sp.host),labelOf=new Map();
   speakers.forEach(sp=>sp.labels.forEach(l=>labelOf.set(l.trim(),sp)));
   const lines=text.replace(/\r/g,'').split('\n').map(l=>l.trim());
   const msgs=[];let block=[],skipped=0;
@@ -791,18 +797,16 @@ function parseTranscript(text,speakers){
   return{msgs:msgs.map(m=>({sp:m.sp,text:m.text.replace(/\n{2,}/g,'\n').trim()})).filter(m=>m.text),skipped};
 }
 function convSpeakers(R){
-  const list=R.roles.map((r,i)=>({labels:r.labels,idx:i,name:r.name}));
-  if(R.host.length)list.push({labels:R.host,host:true,name:'主持人'});
-  return list;
+  return R.roles.map((r,i)=>({labels:r.labels,idx:i,name:r.name,self:!!r.self,host:r.action==='host'}));
 }
-const isUpdate=a=>a!=='new'&&a!=='skip'&&!!getRole(a);
+const isUpdate=a=>a!=='new'&&a!=='skip'&&a!=='host'&&!!getRole(a);
 function updateGroups(R){
   const g=new Map();
   R.roles.forEach((r,i)=>{if(isUpdate(r.action)){if(!g.has(r.action))g.set(r.action,[]);g.get(r.action).push(i)}});
   return g;
 }
 function actOptions(r){
-  return '<option value="new"'+(r.action==='new'?' selected':'')+'>新建角色</option>'+
+  return (r.self?'<option value="host"'+(r.action==='host'?' selected':'')+'>當作主持人（我自己），不建角色</option>':'')+'<option value="new"'+(r.action==='new'?' selected':'')+'>新建角色</option>'+
     S.roles.map(x=>'<option value="'+esc(x.id)+'"'+(r.action===x.id?' selected':'')+'>更新既有角色：'+esc(x.name)+(r.match===x.id?'（名稱相符）':'')+'</option>').join('')+
     '<option value="skip"'+(r.action==='skip'?' selected':'')+'>不建立</option>';
 }
@@ -823,13 +827,13 @@ function drawConv(){
     const counts=R.roles.map((r,i)=>parsed.msgs.filter(m=>m.sp.idx===i).length),hostN=parsed.msgs.filter(m=>m.sp.host).length;
     const nUp=updateGroups(R).size;
     body.innerHTML='<div class="box" style="margin-bottom:14px"><label class="chk"><input type="checkbox" id="cvRoom"'+(c.makeRoom!==false?' checked':'')+'>同時開一個聊天室，把原對話放進公共面板，讓角色接著聊</label>'+
-      '<p style="font-size:14px;color:var(--mute);margin:2px 0 10px">辨識出 '+parsed.msgs.length+' 則訊息'+(hostN?'，其中 '+hostN+' 則是主持人（'+esc(R.host.join('、'))+'）':'，沒有認出主持人')+(parsed.skipped?'；開頭 '+parsed.skipped+' 行對不到發言者，已略過':'')+'。</p>'+
+      '<p style="font-size:14px;color:var(--mute);margin:2px 0 10px">辨識出 '+parsed.msgs.length+' 則訊息'+(hostN?'，其中 '+hostN+' 則歸給主持人':'，沒有訊息歸給主持人')+(parsed.skipped?'；開頭 '+parsed.skipped+' 行對不到發言者，已略過':'')+'。</p>'+
       '<label class="f"><span>聊天室名稱</span><input id="cvName" maxlength="40" value="'+esc(R.roomName)+'"></label><label class="f" style="margin:0"><span>主題與背景 <small>所有參與者都看得到</small></span><textarea id="cvTopic">'+esc(R.topic)+'</textarea></label></div>'+
       '<h3 style="margin-top:4px">辨識出的發言者（'+R.roles.length+'）</h3>'+(R.roles.length?R.roles.map((r,i)=>{
         const up=isUpdate(r.action),tgt=up?getRole(r.action):null,pre=up?'這段對話推斷的':'';
-        return '<div class="box" style="margin-bottom:12px;border-left:5px solid '+color(up?tgt.color:r.color)+'">'+
+        return '<div class="box" style="margin-bottom:12px;border-left:5px solid '+color(up?tgt.color:r.color)+'">'+(r.self?'<p style="margin:0 0 8px;font-size:14px;font-weight:600">匯出者：沒有署名、後面跟著「已讀」的訊息都算他的。預設當作主持人，也可以改成建立角色。</p>':'')+
           '<div class="two"><label class="f"><span>處理方式</span><select data-cvact="'+i+'">'+actOptions(r)+'</select></label><p style="font-size:13px;color:var(--mute);margin:26px 0 0">紀錄中寫作「'+esc(r.labels.join('」「'))+'」・'+counts[i]+' 則發言</p></div>'+
-          (r.action==='skip'?'<p style="margin:0;font-size:14px;color:var(--mute)">不建立角色；他在聊天室裡的發言會以灰色顯示。</p>':
+          (r.action==='host'?'<p style="margin:0;font-size:14px;color:var(--mute)">他的發言會以主持人身分放進面板。</p>':r.action==='skip'?'<p style="margin:0;font-size:14px;color:var(--mute)">不建立角色；他在聊天室裡的發言會以灰色顯示。</p>':
           (up?'<p style="margin:0 0 10px;font-size:14px">下一步會把以下推斷，連同他這次的 '+counts[i]+' 則發言，整合進「'+esc(tgt.name)+'」原本的設定。</p>':
             '<div class="two"><label class="f"><span>名稱</span><input data-cv="'+i+'" data-k="name" maxlength="20" value="'+esc(r.name)+'"></label><label class="f"><span>模型等級</span><select data-cv="'+i+'" data-k="tier">'+Object.entries(TIERS).map(([k,v])=>'<option value="'+k+'"'+(r.tier===k?' selected':'')+'>Claude '+v+'</option>').join('')+'</select></label></div>')+
           CV_FIELDS.map(([k,label])=>'<label class="f"><span>'+pre+label+'</span><textarea data-cv="'+i+'" data-k="'+k+'">'+esc(r[k])+'</textarea></label>').join(''))+'</div>';
