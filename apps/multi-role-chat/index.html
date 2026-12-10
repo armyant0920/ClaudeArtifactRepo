@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多角色模擬</title>
+<meta name="claude:search" content="多角色 AI 聊天室實驗台：建立有人格、知識技能、記憶與發言習慣的角色，或貼上一段對話紀錄讓 Claude 自動拆出發言者與設定，多次匯入時整合同一人的設定。主持人拋出話題或貼上圖片後，各角色依設定決定要不要接話、說幾句或沉默，並實際看圖反應；可以點名、禁言、散會並把重點寫回角色記憶。每個角色只看得到公共聊天面板與自己的設定，每則發言都能檢視當次送出的完整內容。外觀像群組聊天軟體加上主持人控制台。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lab bench for watching isolated AI roles talk
+   IDEA a group-chat client with a moderator's console beside it
+   PICTURE the live chat itself, every role a coloured speaker, thinking roles lit
+   COLOUR ice ground, deep ink, hot pink for moderator actions; night is ink ground
+   TYPE Space Grotesk 700 + Inter / Noto Sans TC
+   LAYOUT header row; chat left, participant console right; phone: participant strip above chat */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e4f3f8);--panel:light-dark(#ffffff,#0c3141);--line:light-dark(#b4d7e3,#1f4c5f);--mute:light-dark(#44606b,#93b5c1);--pink:#ff2e7e;--pinkInk:light-dark(#c0145a,#ff7aab);--soft:light-dark(#eef8fb,#0a2a38)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans TC",system-ui,sans-serif;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600;font-size:15px;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}
+.btn.pri{background:var(--pink);border-color:var(--pink);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.lnk{background:none;border:0;padding:2px 4px;color:var(--pinkInk);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+:is(.btn,.lnk,input,select,textarea,.ri):focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px max(16px,2vw);border-bottom:1px solid var(--line)}
+.top h1{margin:0 6px 0 0;font:700 22px/1.1 "Space Grotesk","Noto Sans TC",sans-serif;letter-spacing:-.02em}
+.top select{min-height:40px;max-width:260px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 10px;font-size:16px}
+.top .sp{flex:1}
+.store{font-size:13px;color:var(--mute)}
+</style>
+<div class="app">
+<claude-header class="top">
+  <h1>多角色聊天室</h1>
+  <select id="roomSel" aria-label="切換聊天室"></select>
+  <button class="btn pri" id="newRoom">新聊天室</button>
+  <button class="btn" id="openRoles">角色庫</button>
+  <button class="btn" id="openConv">匯入對話</button>
+  <span class="sp"></span>
+  <span class="store" id="store">連線中…</span>
+</claude-header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
+.room{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--line)}
+.rbar{display:flex;gap:12px;align-items:flex-start;padding:12px max(16px,2vw);background:var(--soft);border-bottom:1px solid var(--line)}
+.rbar:empty{display:none}
+.rbar h2{margin:0;font:700 19px/1.25 "Space Grotesk","Noto Sans TC",sans-serif}
+.rbar p{margin:2px 0 0;font-size:14px;color:var(--mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;white-space:pre-wrap}
+.rbar p.open{display:block}
+.rbar .grow{flex:1}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--pink);color:#fff;white-space:nowrap;vertical-align:3px;margin-left:6px}
+.badge.off{background:var(--mute)}
+.chat{overflow-y:auto;padding:12px max(16px,2vw) 8px;display:flex;flex-direction:column}
+.msg{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;margin-top:12px;max-width:780px}
+.msg.cont{margin-top:3px}
+.msg.cont .who{display:none}
+.msg.cont .av{visibility:hidden;height:0}
+.av{width:36px;height:36px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none}
+.who{font-size:13px;color:var(--mute);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:2px}
+.who b{color:var(--ink);font-size:14px}
+.tx{display:inline-block;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:4px 12px 12px 12px;padding:7px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{grid-template-columns:minmax(0,1fr);align-self:flex-end;max-width:680px;text-align:right}
+.msg.me .tx{background:var(--ink);color:var(--bg);border:0;border-radius:12px 4px 12px 12px;text-align:left}
+.msg.me .who{justify-content:flex-end}
+.sys{align-self:center;font-size:13px;color:var(--mute);margin:14px 0 2px;text-align:center;max-width:560px}
+.think{font-size:14px;color:var(--mute);padding:8px 0 4px 46px;min-height:32px}
+.think i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--pink);margin-left:4px;animation:blink 1s infinite}
+.think i:nth-child(2){animation-delay:.2s}.think i:nth-child(3){animation-delay:.4s}
+@keyframes blink{50%{opacity:.15}}
+.empty{margin:auto;max-width:560px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
+.empty h2{margin:0 0 8px;font:700 24px/1.15 "Space Grotesk","Noto Sans TC",sans-serif}
+.empty p{margin:0 0 14px}
+.comp{border-top:1px solid var(--line);padding:10px max(16px,2vw) 12px}
+.comp form{display:flex;gap:8px;align-items:flex-end}
+.comp textarea{flex:1;min-height:46px;max-height:160px;resize:vertical;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:10px 12px;font-size:16px}
+.stat{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px;color:var(--mute);margin-top:8px;min-height:34px}
+.stat .btn{min-height:32px;font-size:13px;padding:0 10px}
+.warn{color:var(--pinkInk);font-weight:600}
+.imgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.imgs img{max-width:min(260px,100%);max-height:200px;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;display:block;background:var(--soft)}
+.msg.me .imgs{justify-content:flex-end}
+.imgph{width:120px;height:90px;border-radius:10px;border:1px dashed var(--line);display:grid;place-items:center;font-size:12px;color:var(--mute)}
+.pend{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 10px}
+.pend:empty{display:none}
+.pend div{position:relative}
+.pend img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.pend button{position:absolute;top:-10px;right:-10px;width:28px;height:28px;border-radius:50%;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font-size:15px;line-height:1;padding:0}
+.room.drag .comp{outline:3px dashed var(--pink);outline-offset:-6px}
+#attach{min-height:46px;padding:0 12px}
+#attach svg{width:22px;height:22px;display:block}
+</style>
+<div class="main">
+<section class="room">
+  <div class="rbar" id="rbar"></div>
+  <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="comp">
+    <div class="pend" id="pend"></div>
+    <form id="form">
+      <button class="btn" id="attach" type="button" aria-label="附加圖片" title="附加圖片，也可以直接貼上或拖進來" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 9"/></svg></button>
+      <textarea id="inp" placeholder="以主持人身分發言，Enter 送出、Shift+Enter 換行" aria-label="主持人發言"></textarea>
+      <button class="btn pri" id="send" type="submit" style="min-height:46px">送出</button>
+    </form>
+    <div class="stat" id="stat"></div>
+  </div>
+</section>
+
+<style>
+.side{overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:16px}
+.side h3{margin:0 0 8px;font:700 15px/1.2 "Space Grotesk","Noto Sans TC",sans-serif}
+.plist{display:flex;flex-direction:column;gap:8px}
+.pc{display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.pc .nm{font-weight:600;line-height:1.25}
+.pc .st{font-size:12px;color:var(--mute)}
+.pc .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.pc .acts .btn{min-height:34px;font-size:13px;padding:0 10px}
+.pc.muted{opacity:.55}
+.pc.thinking .av{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--pink)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px}
+.box p{margin:0 0 8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.side select,.side input{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 8px;font-size:16px}
+.side input[type=number]{width:80px}
+@media(max-width:820px){
+.main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.room{border-right:0}
+.side{order:-1;flex-direction:row;overflow-x:auto;padding:8px 16px;gap:8px;border-bottom:1px solid var(--line)}
+.side h3,.side .box{display:none}
+.plist{flex-direction:row}
+.pc{grid-template-columns:28px auto;padding:6px 10px;flex:none;cursor:pointer}
+.pc .av{width:28px;height:28px;font-size:13px}
+.pc .acts{display:none}
+.pc.open .acts{display:flex}
+}
+</style>
+<aside class="side" id="side"></aside>
+</div>
+</div>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);padding:0;width:min(880px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:rgb(6 34 46/.55)}
+.dlg{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:calc(100dvh - 26px)}
+.dh{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dh h2{margin:0;flex:1;font:700 20px/1.2 "Space Grotesk","Noto Sans TC",sans-serif}
+.db{padding:16px 18px;overflow:auto}
+.db h3{font-size:15px;margin:16px 0 6px}
+.df{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.f{display:block;font-size:14px;font-weight:600;margin:0 0 12px}
+.f>span{display:block;margin-bottom:4px}
+.f small{font-weight:400;color:var(--mute)}
+.f input,.f textarea,.f select{width:100%;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 10px;font-size:16px;font-weight:400;min-height:42px}
+.f textarea{min-height:78px;resize:vertical}
+.rl{display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px}
+.rlist{display:flex;flex-direction:column;gap:4px}
+.ri{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid transparent;background:none;text-align:left;min-height:44px;font-weight:600}
+.ri.on{border-color:var(--ink);background:var(--soft)}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--c);flex:none}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:34px;height:34px;border-radius:50%;border:3px solid var(--panel);background:var(--c);box-shadow:0 0 0 1px var(--line)}
+.sw button.on{box-shadow:0 0 0 3px var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px}
+pre.p{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:13px/1.55 ui-monospace,Menlo,Consolas,"Noto Sans TC",monospace;max-height:320px;overflow:auto;margin:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs .btn{min-height:36px;font-size:14px}
+.ok{color:light-dark(#0b7a55,#5fd7a6);font-weight:600}
+.bad{color:var(--pinkInk);font-weight:600}
+.chk{display:flex;gap:10px;align-items:center;min-height:42px;font-weight:600}
+.chk input{width:20px;height:20px;accent-color:var(--pink)}
+.mem{margin-bottom:14px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:14px;z-index:9;max-width:90vw}
+@media(max-width:640px){.rl,.two{grid-template-columns:minmax(0,1fr)}.rlist{flex-direction:row;overflow-x:auto}.ri{flex:none}}
+</style>
+<dialog id="dlgRoles"><div class="dlg">
+  <div class="dh"><h2>角色庫</h2><button class="btn" id="roleNew">新增角色</button><button class="btn" data-close>關閉</button></div>
+  <div class="db"><div class="rl"><div class="rlist" id="rlist"></div><div id="rform"></div></div></div>
+  <div class="df"><button class="btn" id="expBtn">匯出 JSON</button><button class="btn" id="impBtn">匯入 JSON</button><span style="flex:1"></span><button class="btn" id="roleDel">刪除</button><button class="btn pri" id="roleSave">儲存角色</button></div>
+</div></dialog>
+
+<dialog id="dlgRoom"><div class="dlg">
+  <div class="dh"><h2>開新聊天室</h2><button class="btn" data-close>取消</button></div>
+  <div class="db" id="roomForm"></div>
+  <div class="df"><button class="btn pri" id="roomCreate">開始聊天</button></div>
+</div></dialog>
+
+<dialog id="dlgAudit"><div class="dlg">
+  <div class="dh"><h2>這一輪送出的內容</h2><button class="btn" data-close>關閉</button></div>
+  <div class="db"><p style="margin:0 0 10px;font-size:14px;color:var(--mute)">每個角色在這一輪都收到一次獨立、無記憶的 Claude 呼叫。內容由頁面程式組裝，下方是逐字原文。</p><div class="tabs" id="auTabs"></div><div id="auBody"></div></div>
+  <div class="df"><button class="btn" data-close>關閉</button></div>
+</div></dialog>
+
+<dialog id="dlgEnd"><div class="dlg">
+  <div class="dh"><h2>散會：寫入角色記憶</h2><button class="btn" data-close>略過</button></div>
+  <div class="db" id="endBody"></div>
+  <div class="df"><button class="btn" id="memGen">產生記憶草稿</button><button class="btn pri" id="memSave" disabled>寫入角色記憶</button></div>
+</div></dialog>
+
+<dialog id="dlgConv"><div class="dlg">
+  <div class="dh"><h2>從對話紀錄建立角色</h2><button class="btn" data-close>取消</button></div>
+  <div class="db" id="convBody"></div>
+  <div class="df" id="convFoot"></div>
+</div></dialog>
+
+<dialog id="dlgEdit" style="width:min(620px,calc(100vw - 24px))"><div class="dlg">
+  <div class="dh"><h2>編輯聊天室</h2><button class="btn" data-close>取消</button></div>
+  <div class="db"><label class="f"><span>聊天室名稱</span><input id="edName" maxlength="40"></label><label class="f"><span>主題與背景 <small>所有參與者都看得到；修改後會在面板上留一則系統訊息，讓角色知道主題變了</small></span><textarea id="edTopic" style="min-height:140px"></textarea></label></div>
+  <div class="df"><button class="btn pri" id="edSave">儲存</button></div>
+</div></dialog>
+
+<dialog id="dlgAsk"><form method="dialog" class="dlg">
+  <div class="db"><p id="askTx" style="margin:6px 0;font-size:17px"></p></div>
+  <div class="df"><button class="btn" value="no">取消</button><button class="btn pri" value="yes">確定</button></div>
+</form></dialog>
+<div id="toast" hidden></div>
+<input type="file" id="impFile" accept=".json,application/json" hidden>
+<input type="file" id="imgIn" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+<dialog id="dlgImg" style="width:auto;max-width:calc(100vw - 24px);background:transparent;border:0;padding:0"><form method="dialog"><button style="all:unset;cursor:zoom-out;display:block" aria-label="關閉放大圖片"><img id="bigImg" alt="放大的圖片" style="max-width:calc(100vw - 40px);max-height:calc(100dvh - 40px);border-radius:12px;display:block"></button></form></dialog>
+<input type="file" id="cvFileIn" accept=".txt,.md,.csv,.log,.json,text/plain" hidden>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const COLORS=['#ff2e7e','#1673c9','#d97f00','#11906c','#7c4ddb','#d94a2b','#0a8fa3','#5c6b1f'];
+const TIERS={quick:'快速',default:'標準',complex:'深思'};
+const FIELDS=[['persona','人格與背景','個性、立場、經歷，例如：十年後端經驗，對未經壓測就上線很反感'],['skills','知識與技能','他懂什麼、擅長什麼，像給他一份 skill'],['memory','記憶','過去聊天留下的重點，散會時可自動寫入'],['style','發言習慣','話量與語氣，越具體越不會走樣；最好附一兩句他的原話，例如：常說「你們到底有沒有在想？」，不道歉，被反駁會更大聲']];
+const S={dl:null,imgs:new Map(),pend:[],imgLimits:null,roles:[],rooms:[],cur:null,busy:false,again:false,paused:false,aiTurns:0,thinking:new Set(),rounds:new Map(),sample:null,sampleTried:false,draft:null,audit:null,memDraft:null};
+const getRole=id=>S.roles.find(r=>r.id===id);
+const room=()=>S.rooms.find(r=>r.id===S.cur);
+const color=c=>/^#[0-9a-f]{6}$/i.test(c||'')?c:'#7a8a90';
+const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const today=()=>{const d=new Date();return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()};
+function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,3200)}
+function withTimeout(p,ms){return Promise.race([p,sleep(ms).then(()=>{throw new Error('timeout')})])}
+
+/* ---------- storage: claude db (private per user) → localStorage → memory ---------- */
+const store={db:null,uid:null,mode:'memory',q:Promise.resolve(),
+  async init(){
+    let db=null,user=null;
+    try{if(window.claude&&claude.use){const t=sleep(9000).then(()=>null);[db,user]=await Promise.all([Promise.race([claude.use('db'),t]),Promise.race([claude.use('user'),t])])}}catch(e){}
+    if(db&&user){try{this.uid=await user.id();if(this.uid){this.db=db;this.mode='db';return}}catch(e){}}
+    try{localStorage.setItem('mrc_t','1');localStorage.removeItem('mrc_t');this.mode='local'}catch(e){this.mode='memory'}
+  },
+  col(kind){return this.db.collection('data/users/'+this.uid+'/lists/'+kind)},
+  async load(kind){
+    if(this.mode==='db'){const snap=await withTimeout(this.col(kind).get(),10000);return snap.docs.map(d=>JSON.parse(JSON.stringify(d.data())))}
+    if(this.mode==='local'){try{return JSON.parse(localStorage.getItem('mrc_'+kind)||'[]')}catch(e){return[]}}
+    return[];
+  },
+  write(kind,fn){this.q=this.q.then(fn).catch(e=>toast('儲存失敗：'+(e&&e.message||e)));return this.q},
+  save(kind,obj){
+    const copy=JSON.parse(JSON.stringify(obj));
+    return this.write(kind,async()=>{
+      if(this.mode==='db')await this.col(kind).doc(copy.id).set(copy);
+      else if(this.mode==='local')localStorage.setItem('mrc_'+kind,JSON.stringify(kind==='roles'?S.roles:S.rooms.map(trimRoom)));
+    });
+  },
+  del(kind,id){
+    return this.write(kind,async()=>{
+      if(this.mode==='db')await this.col(kind).doc(id).delete();
+      else if(this.mode==='local')localStorage.setItem('mrc_'+kind,JSON.stringify(kind==='roles'?S.roles:S.rooms.map(trimRoom)));
+    });
+  },
+  saveImg(id,data){return this.write('images',async()=>{
+    if(this.mode==='db')await this.col('images').doc(id).set({id,data,t:Date.now()});
+    else if(this.mode==='local'){try{localStorage.setItem('mrc_img_'+id,data)}catch(e){toast('瀏覽器空間不足，這張圖片重新整理後會消失')}}
+  })},
+  async loadImg(id){
+    if(this.mode==='db'){const s=await withTimeout(this.col('images').doc(id).get(),10000);return s&&s.exists?(s.data()||{}).data:null}
+    if(this.mode==='local'){try{return localStorage.getItem('mrc_img_'+id)}catch(e){return null}}
+    return null;
+  },
+  delImg(id){S.imgs.delete(id);return this.write('images',async()=>{
+    if(this.mode==='db')await this.col('images').doc(id).delete();
+    else if(this.mode==='local'){try{localStorage.removeItem('mrc_img_'+id)}catch(e){}}
+  })}
+};
+const trimRoom=r=>({...r,messages:r.messages.slice(-400)});
+const saveT={},saveFirst={};
+function flushRoom(r){clearTimeout(saveT[r.id]);delete saveT[r.id];delete saveFirst[r.id];store.save('rooms',trimRoom(r))}
+function saveRoom(r){
+  clearTimeout(saveT[r.id]);if(!saveFirst[r.id])saveFirst[r.id]=Date.now();
+  if(Date.now()-saveFirst[r.id]>2000){flushRoom(r);return}
+  saveT[r.id]=setTimeout(()=>flushRoom(r),600);
+}
+const flushAll=()=>Object.keys(saveT).forEach(id=>{const r=S.rooms.find(x=>x.id===id);if(r)flushRoom(r)});
+addEventListener('pagehide',flushAll);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAll()});
+function addMsg(r,m){m.id=nid();m.t=Date.now();r.messages.push(m);saveRoom(r);if(r.id===S.cur)renderChat()}
+const addSys=(r,text,round)=>addMsg(r,{who:'sys',text,round:round||null});
+
+/* ---------- images: shrunk in the page, kept in the viewer's private storage ---------- */
+const IMG_RE=/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+function dataToBlob(d){const i=d.indexOf(','),bin=atob(d.slice(i+1)),u=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);return new Blob([u],{type:(d.slice(5,i).split(';')[0])||'image/jpeg'})}
+async function shrink(file){
+  let src;try{src=await createImageBitmap(file)}catch(e){src=await new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=URL.createObjectURL(file)})}
+  const W=src.width,H=src.height;
+  for(const [max,q] of [[1280,.82],[1024,.72],[800,.65]]){
+    const sc=Math.min(1,max/Math.max(W,H)),w=Math.max(1,Math.round(W*sc)),h=Math.max(1,Math.round(H*sc));
+    const cv=document.createElement('canvas');cv.width=w;cv.height=h;const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(src,0,0,w,h);
+    const blob=await new Promise(ok=>cv.toBlob(ok,'image/jpeg',q));if(!blob)throw new Error('encode');
+    const data=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.readAsDataURL(blob)});
+    if(data.length<=600000||max===800)return{blob,data};
+  }
+}
+const imgLoading=new Map();
+function loadImg(id){
+  if(S.imgs.has(id))return Promise.resolve(S.imgs.get(id));
+  if(!imgLoading.has(id))imgLoading.set(id,store.loadImg(id).then(d=>{const v=d&&IMG_RE.test(d)?{data:d,blob:dataToBlob(d)}:{missing:true};S.imgs.set(id,v);return v}).catch(()=>{imgLoading.delete(id);return null}));
+  return imgLoading.get(id);
+}
+let rcT=0;function renderChatSoon(){clearTimeout(rcT);rcT=setTimeout(renderChat,60)}
+async function addFiles(files){
+  if(!S.imgLimits){toast('這個檢視不能把圖片傳給 Claude');return}
+  for(const f of [...files].filter(f=>/^image\//.test(f.type))){
+    if(S.pend.length>=4){toast('一則訊息最多附 4 張圖片');break}
+    if(f.size>20e6){toast('圖片超過 20 MB');continue}
+    try{const s=await shrink(f);S.pend.push({id:nid(),...s});renderPend()}catch(e){toast('無法讀取這張圖片')}
+  }
+}
+function renderPend(){$('#pend').innerHTML=S.pend.map((p,i)=>'<div><img src="'+esc(p.data)+'" alt="待送出的圖片 '+(i+1)+'"><button type="button" data-unpend="'+i+'" aria-label="移除第 '+(i+1)+' 張圖片">×</button></div>').join('')}
+function imgsHtml(ids){
+  if(!ids||!ids.length)return'';
+  return'<div class="imgs">'+ids.map(id=>{const v=S.imgs.get(id);
+    if(v&&v.data)return'<img src="'+esc(v.data)+'" alt="主持人附上的圖片" data-img="'+esc(id)+'">';
+    if(v&&v.missing)return'<span class="imgph">圖片已遺失</span>';
+    loadImg(id).then(renderChatSoon);return'<span class="imgph">載入中…</span>';}).join('')+'</div>';
+}
+async function collectAtt(r){
+  const max=S.imgLimits?Math.min(S.imgLimits.maxCount||0,4):0,all=r.messages.slice(-40).flatMap(m=>m.imgs||[]);
+  if(!max||!all.length)return{map:new Map(),blobs:[],ids:[]};
+  const pick=all.slice(-max);await Promise.all(pick.map(loadImg));
+  const ids=pick.filter(id=>S.imgs.get(id)&&S.imgs.get(id).blob);
+  return{map:new Map(ids.map((id,i)=>[id,i+1])),blobs:ids.map(id=>S.imgs.get(id).blob),ids};
+}
+
+/* ---------- prompt: built only from this role's own settings + the public board ---------- */
+function imgTag(m,att){return m.imgs&&m.imgs.length?' '+m.imgs.map(id=>!att?'〔圖片〕':att.map.has(id)?'〔圖片 #'+att.map.get(id)+'〕':'〔圖片，未附上〕').join(''):''}
+function transcript(r,selfId,att){
+  return r.messages.slice(-40).map(m=>m.who==='sys'?'[系統] '+m.text:m.who==='user'?'[主持人] '+(m.text||'')+imgTag(m,att):'['+m.name+(m.who===selfId?'（你）':'')+'] '+m.text).join('\n')||'（尚無訊息）';
+}
+function buildPrompt(r,role,nudge,att){
+  const others=r.roleIds.filter(id=>id!==role.id&&getRole(id)).map(id=>getRole(id).name);
+  return [
+'你正在一個多人聊天室裡扮演一個角色。下面分成「你的私有設定」與「公共聊天面板」。私有設定只有你知道；其他參與者看不到你的設定，你也看不到他們的設定，只能從他們在面板上說的話認識他們。','',
+'【你的私有設定】','名字：'+role.name,'人格與背景：'+(role.persona||'（未設定）'),'知識與技能：'+(role.skills||'（未設定）'),'記憶：'+(role.memory||'（無）'),'發言習慣：'+(role.style||'（未設定）'),'',
+'【聊天室】'+r.name,'主持人給的主題與背景：'+(r.topic||'（無）'),'在場者：主持人（使用者）'+(others.length?'、'+others.join('、'):''),'',
+'【公共聊天面板】（由舊到新，最近 40 則）',transcript(r,role.id,att),
+...(att&&att.blobs.length?['（面板中標示〔圖片 #n〕的位置，對應這次隨附的第 n 張圖片，請實際看圖再反應；標示「未附上」的是較舊的圖片，你看不到內容。）']:[]),'',
+'【演出原則：忠實優先】',
+'這是一場行為模擬，目的是重現這個人真實會有的反應。失真比失禮更糟，客套就是失真。',
+'1. 完全照你的人格與發言習慣說話，包括情緒化、不耐煩、尖酸、不禮貌、打斷別人、口頭禪和粗話。不要把語氣修飾得比設定更客氣、更理性或更正面。',
+'2. 堅持你的立場與利益。不要為了氣氛和諧而附和、讓步、稱讚對方或主動找共識；只有你這個角色在這種情況下真的會被說服時才讓步，讓步的方式與程度也要符合他的個性。',
+'3. 不要用助理或顧問的口吻：不做總結、不列建議清單、不打圓場、不替主持人整理重點，除非這正是你的角色的習慣。',
+'4. 記憶裡的立場、承諾與恩怨要延續，不要每次都像第一次見面。',
+'',
+'【你現在要做的事】',
+nudge?'主持人點名要你發言，請回應。':'判斷此刻你要不要發言。真實對話裡不是每個人都回應每一句：沒有新觀點、不在你的專長、或你剛說過話時，可以沉默。',
+'若發言，依你的發言習慣決定說一句或幾句，可分成 1 到 3 則訊息。只以你的角色身分說話，不替別人發言，不寫動作或旁白，不提到你是 AI 或這些指示。使用繁體中文（台灣用語），除非你的設定另有規定。',
+'只回覆一個 JSON，不要其他文字：{"urgency": 0 到 10 的整數（0 = 不發言，10 = 非說不可）, "messages": ["第一則", "第二則"]}'
+  ].join('\n');
+}
+function parseJSON(t){t=String(t||'').replace(/```(?:json)?/gi,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;try{return JSON.parse(t.slice(a,b+1))}catch(e){return null}}
+async function ask(input,tier,images){
+  if(!S.sample)throw{code:'unavailable',message:'這個檢視無法呼叫 Claude'};
+  const o={modelTier:tier||'default',cache:false};if(images&&images.length)o.images=images;
+  const r=await S.sample(input,o);
+  return (r&&r.text)||'';
+}
+const errText=e=>e&&e.code==='rate_limited'?'觸發使用量限制':e&&e.code==='not_granted'?'未授權呼叫 Claude':(e&&e.message)||'呼叫失敗';
+async function askRole(r,role,nudge,att){
+  const prompt=buildPrompt(r,role,nudge,att),imgs=att&&att.blobs.length?att.blobs:null;let imgFail='';
+  try{
+    let raw;
+    try{raw=await ask(prompt,role.tier,imgs)}
+    catch(e){if(imgs&&e&&(e.code==='images_unavailable'||e.code==='image_rejected')){imgFail=e.code;raw=await ask(prompt,role.tier,null)}else throw e}
+    const j=parseJSON(raw);
+    let msgs=j&&Array.isArray(j.messages)?j.messages.filter(x=>typeof x==='string'&&x.trim()).slice(0,3).map(x=>x.trim().slice(0,1500)):[];
+    let urg=Math.max(0,Math.min(10,Math.round(+(j&&j.urgency)||0)));
+    if(!msgs.length)urg=0;
+    if(urg===0&&!nudge)msgs=[];
+    return{roleId:role.id,urgency:urg,messages:msgs,prompt,raw,bad:!j,imgIds:imgs&&!imgFail?att.ids:[],imgFail};
+  }catch(e){return{roleId:role.id,urgency:0,messages:[],prompt,raw:'',err:e}}
+}
+async function pool(tasks,n){const out=new Array(tasks.length);let i=0;await Promise.all(Array.from({length:Math.min(n,tasks.length)},async()=>{while(i<tasks.length){const k=i++;out[k]=await tasks[k]()}}));return out}
+function leakCheck(prompt,selfId){
+  const hits=[];
+  for(const r of S.roles){if(r.id===selfId)continue;for(const [k,label] of FIELDS){const v=(r[k]||'').trim();if(v.length>=6&&prompt.includes(v))hits.push(r.name+'的'+label)}}
+  return hits;
+}
+
+/* ---------- floor control: everyone bids, the most eager speaks ---------- */
+async function speak(r,res,roundId){
+  const role=getRole(res.roleId);if(!role)return;
+  for(let i=0;i<res.messages.length;i++){
+    if(i)await sleep(450+Math.min(1400,res.messages[i].length*12));
+    addMsg(r,{who:role.id,name:role.name,color:role.color,text:res.messages[i],round:roundId});
+  }
+}
+async function runFloor(){
+  const r=room();if(!r||r.status!=='open'||S.paused)return;
+  if(S.busy){S.again=true;return}
+  S.busy=true;S.again=false;renderStatus();
+  try{
+    while(!S.paused&&r.status==='open'&&S.aiTurns<(r.maxTurns||8)&&S.cur===r.id){
+      let c=r.roleIds.filter(id=>getRole(id)&&!r.muted.includes(id));
+      const last=[...r.messages].reverse().find(m=>m.who!=='sys');
+      if(c.length>1&&last)c=c.filter(id=>id!==last.who);
+      if(!c.length){addSys(r,'目前沒有可以發言的角色。');break}
+      const ver=r.messages.length;
+      c.forEach(id=>S.thinking.add(id));renderThinking();
+      const att=await collectAtt(r);
+      const res=await pool(c.map(id=>()=>askRole(r,getRole(id),false,att)),3);
+      S.thinking.clear();renderThinking();
+      if(r.messages.length!==ver)continue;
+      const round={id:nid(),results:res,speaker:null};S.rounds.set(round.id,round);
+      const errs=res.filter(x=>x.err);
+      if(errs.length===res.length){S.paused=true;addSys(r,'無法呼叫 Claude：'+errText(errs[0].err)+'，已暫停。',round.id);break}
+      const sp=res.filter(x=>x.messages.length&&x.urgency>0).sort((a,b)=>b.urgency-a.urgency||Math.random()-.5);
+      if(!sp.length){addSys(r,'這一輪大家都選擇沉默，等主持人發言。',round.id);break}
+      round.speaker=sp[0].roleId;
+      await speak(r,sp[0],round.id);
+      S.aiTurns++;renderStatus();
+      if(errs.some(x=>x.err.code==='rate_limited')){S.paused=true;addSys(r,'觸發使用量限制，自動續聊已暫停，稍後按「繼續」。');break}
+      await sleep(300);
+    }
+    if(r.status==='open'&&!S.paused&&S.aiTurns>=(r.maxTurns||8))addSys(r,'已達自動續聊上限 '+(r.maxTurns||8)+' 輪，按「繼續」讓大家再聊。');
+  }finally{
+    S.busy=false;S.thinking.clear();renderThinking();renderStatus();
+    if(S.again){S.again=false;setTimeout(runFloor,0)}
+  }
+}
+function send(){
+  const r=room(),t=$('#inp').value.trim();if(!r||(!t&&!S.pend.length))return;
+  if(r.status!=='open'){toast('聊天室已散會，先按「重新開會」');return}
+  const imgs=S.pend.map(p=>{S.imgs.set(p.id,{data:p.data,blob:p.blob});store.saveImg(p.id,p.data);return p.id});
+  S.pend=[];renderPend();
+  const m={who:'user',text:t};if(imgs.length)m.imgs=imgs;
+  $('#inp').value='';addMsg(r,m);S.aiTurns=0;S.paused=false;runFloor();
+}
+async function nudge(id){
+  const r=room(),role=getRole(id);if(!r||!role||r.status!=='open')return;
+  if(S.busy){toast('等這一輪結束後再點名');return}
+  S.busy=true;addSys(r,'主持人點名 '+role.name+' 發言');S.thinking.add(id);renderThinking();renderStatus();
+  let res;
+  try{
+    res=await askRole(r,role,true,await collectAtt(r));S.thinking.clear();renderThinking();
+    const round={id:nid(),results:[res],speaker:res.messages.length?id:null};S.rounds.set(round.id,round);
+    if(res.err)addSys(r,'點名 '+role.name+' 失敗：'+errText(res.err),round.id);
+    else if(!res.messages.length)addSys(r,role.name+' 被點名，但選擇不發言。',round.id);
+    else await speak(r,res,round.id);
+  }finally{S.busy=false;S.thinking.clear();renderThinking()}
+  if(res&&!res.err){S.aiTurns=0;S.paused=false;runFloor()}else renderStatus();
+}
+function toggleMute(id){
+  const r=room(),role=getRole(id);if(!r||!role)return;
+  const i=r.muted.indexOf(id);
+  if(i<0){r.muted.push(id);addSys(r,'主持人將 '+role.name+' 禁言')}else{r.muted.splice(i,1);addSys(r,'主持人解除 '+role.name+' 的禁言')}
+  renderSide();
+}
+async function removeFromRoom(id){
+  const r=room(),role=getRole(id);if(!r||!role)return;
+  if(!await confirmBox('讓 '+role.name+' 離開這個聊天室？'))return;
+  r.roleIds=r.roleIds.filter(x=>x!==id);r.muted=r.muted.filter(x=>x!==id);addSys(r,role.name+' 離開聊天室');renderSide();
+}
+function invite(id){const r=room(),role=getRole(id);if(!r||!role||r.roleIds.includes(id))return;r.roleIds.push(id);addSys(r,role.name+' 加入聊天室');renderSide()}
+
+/* ---------- rendering ---------- */
+function renderHeader(){
+  const sel=$('#roomSel');
+  sel.innerHTML=S.rooms.length?S.rooms.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===S.cur?' selected':'')+'>'+esc(r.name)+(r.status==='open'?'':'（已散會）')+'</option>').join(''):'<option>尚無聊天室</option>';
+  sel.disabled=!S.rooms.length;
+  $('#store').textContent={db:'已同步到你的 Claude 帳號',local:'只存在這個瀏覽器',memory:'未儲存（重新整理會消失）'}[store.mode]||'';
+}
+function renderBar(){
+  const r=room(),el=$('#rbar');
+  if(!r){el.innerHTML='';return}
+  el.innerHTML='<div class="grow"><h2>'+esc(r.name)+'<span class="badge'+(r.status==='open'?'':' off')+'">'+(r.status==='open'?'進行中':'已散會')+'</span></h2><p id="topic" title="點一下展開">'+esc(r.topic||'（沒有設定主題背景）')+'</p></div>'+
+    '<button class="btn" id="editRoom">編輯</button>'+(r.status==='open'?'<button class="btn" id="endBtn">散會</button>':'<button class="btn" id="reopenBtn">重新開會</button>');
+}
+function msgHtml(m,prev){
+  const audit=m.round&&S.rounds.has(m.round);
+  if(m.who==='sys')return '<div class="sys">'+esc(m.text)+(audit?' <button class="lnk" data-round="'+esc(m.round)+'">看各角色的決定</button>':'')+'</div>';
+  if(m.who==='user')return '<div class="msg me"><div><div class="who"><span>主持人</span><time>'+hhmm(m.t)+'</time></div>'+(m.text?'<div class="tx">'+esc(m.text)+'</div>':'')+imgsHtml(m.imgs)+'</div></div>';
+  const role=getRole(m.who),c=color(role?role.color:m.color),cont=prev&&prev.who===m.who&&m.t-prev.t<60000;
+  return '<div class="msg'+(cont?' cont':'')+'" style="--c:'+c+'"><div class="av">'+esc((m.name||'?').slice(0,1))+'</div><div><div class="who"><b>'+esc(m.name)+'</b><time>'+hhmm(m.t)+'</time>'+(audit?'<button class="lnk" data-round="'+esc(m.round)+'" data-role="'+esc(m.who)+'">送出內容</button>':'')+'</div><div class="tx">'+esc(m.text)+'</div></div></div>';
+}
+function renderChat(){
+  const el=$('#chat'),r=room();
+  const atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<80;
+  if(!r){
+    el.innerHTML='<div class="empty"><h2>讓幾個 AI 角色開會</h2><p>每個角色有自己的人格、技能、記憶與發言習慣。你丟出話題後，他們各自判斷要不要接話；每個人只看得到公共聊天面板和自己的設定，看不到別人的設定。</p><p>先載入一組範例：四位立場互相拉扯的工程角色，討論一支舊系統 API 改版。</p><div class="row"><button class="btn pri" id="demo">載入範例角色與聊天室</button><button class="btn" id="emptyRoles">自己建立角色</button><button class="btn" id="convBtn2">從對話紀錄建立</button><button class="btn" id="impBtn2">匯入 JSON</button></div></div>';
+    return;
+  }
+  el.innerHTML=r.messages.map((m,i)=>msgHtml(m,r.messages[i-1])).join('')+'<div class="think" id="think"></div>';
+  renderThinking();
+  if(atEnd||!renderChat.done)el.scrollTop=el.scrollHeight;
+  renderChat.done=true;
+}
+function renderThinking(){
+  const el=$('#think');
+  if(el){const names=[...S.thinking].map(id=>getRole(id)&&getRole(id).name).filter(Boolean);el.innerHTML=names.length?esc(names.join('、'))+' 正在想<i></i><i></i><i></i>':''}
+  document.querySelectorAll('.pc').forEach(p=>p.classList.toggle('thinking',S.thinking.has(p.dataset.id)));
+}
+function renderSide(){
+  const r=room(),el=$('#side');
+  if(!r){el.innerHTML='<div class="box"><p>還沒有聊天室。</p><p>角色庫裡有 '+S.roles.length+' 個角色。</p></div>';return}
+  const parts=r.roleIds.map(getRole).filter(Boolean);
+  const out=S.roles.filter(x=>!r.roleIds.includes(x.id));
+  el.innerHTML='<div><h3>參與者（'+parts.length+'）</h3><div class="plist">'+(parts.map(p=>{
+    const muted=r.muted.includes(p.id);
+    return '<div class="pc'+(muted?' muted':'')+(S.thinking.has(p.id)?' thinking':'')+'" data-id="'+esc(p.id)+'" style="--c:'+color(p.color)+'"><div class="av">'+esc(p.name.slice(0,1))+'</div><div><div class="nm">'+esc(p.name)+'</div><div class="st">'+(muted?'禁言中':'Claude '+(TIERS[p.tier]||'標準'))+'</div></div>'+
+      '<div class="acts"><button class="btn" data-act="nudge" data-id="'+esc(p.id)+'"'+(r.status!=='open'?' disabled':'')+'>點名</button><button class="btn" data-act="mute" data-id="'+esc(p.id)+'">'+(muted?'解除禁言':'禁言')+'</button><button class="btn" data-act="kick" data-id="'+esc(p.id)+'">移出</button></div></div>';
+  }).join('')||'<p class="st">沒有參與者</p>')+'</div></div>'+
+  '<div class="box"><h3>邀請角色</h3><div class="row"><select id="invSel" aria-label="選擇要邀請的角色">'+(out.length?out.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join(''):'<option value="">角色都在場</option>')+'</select><button class="btn" id="invBtn"'+(out.length?'':' disabled')+'>加入</button></div></div>'+
+  '<div class="box"><h3>自動續聊上限</h3><p>主持人每說一次話，角色之間最多自己來回幾輪，之後暫停等你。</p><div class="row"><input type="number" id="maxT" min="1" max="40" value="'+(r.maxTurns||8)+'" aria-label="自動續聊上限"> 輪</div></div>'+
+  '<div class="box"><h3>隔離方式</h3><p>每個角色每次發言前，頁面程式各送一次獨立、無記憶的 Claude 呼叫，內容只有：他自己的設定、主題、公共面板最近 40 則。</p><p>點訊息旁的「送出內容」可以看逐字原文，以及有沒有混進別人設定的檢查結果。</p><button class="lnk" id="delRoom">刪除這個聊天室</button></div>';
+}
+function renderStatus(){
+  const r=room(),el=$('#stat');
+  $('#send').disabled=!r||r.status!=='open';$('#inp').disabled=!r||r.status!=='open';
+  if(!r){el.innerHTML='';return}
+  const max=r.maxTurns||8;
+  let h='';
+  if(S.sampleTried&&!S.sample)h+='<span class="warn">這個檢視無法呼叫 Claude，請在 claude.ai 開啟此頁。</span>';
+  if(r.status!=='open')h+='<span>已散會，角色不會再發言。</span>';
+  else{
+    h+='<span>'+(S.busy?'對話進行中':S.paused?'已暫停':'等主持人發言')+'</span><span>自動續聊 '+S.aiTurns+'/'+max+'</span>';
+    if(S.busy&&!S.paused)h+='<button class="btn" id="pauseBtn">暫停</button>';
+    if(!S.busy)h+='<button class="btn" id="resumeBtn" title="不用等主持人發言，讓角色們接著聊">繼續</button>';
+  }
+  el.innerHTML=h;
+}
+function renderAll(){renderHeader();renderBar();renderChat();renderSide();renderStatus()}
+
+/* ---------- audit dialog ---------- */
+function openAudit(roundId,roleId){
+  const round=S.rounds.get(roundId);if(!round)return;
+  S.audit={round,idx:Math.max(0,round.results.findIndex(x=>x.roleId===roleId))};drawAudit();$('#dlgAudit').showModal();
+}
+function decision(x,round){
+  if(x.err)return '呼叫失敗：'+errText(x.err);
+  if(x.bad)return '回覆不是有效 JSON，視為沉默。';
+  if(!x.messages.length)return '選擇沉默（發言意願 '+x.urgency+'）。';
+  return '發言意願 '+x.urgency+'/10，準備了 '+x.messages.length+' 則訊息'+(round.speaker===x.roleId?'，這一輪由他發言。':'，但這一輪由意願更高的人發言，草稿捨棄。');
+}
+function drawAudit(){
+  const {round,idx}=S.audit,x=round.results[idx],role=getRole(x.roleId);
+  $('#auTabs').innerHTML=round.results.map((y,i)=>{const ro=getRole(y.roleId);return '<button class="btn'+(i===idx?' pri':'')+'" data-au="'+i+'">'+esc(ro?ro.name:'已刪除角色')+'・'+(y.err?'錯誤':y.messages.length?'意願 '+y.urgency:'沉默')+'</button>'}).join('');
+  const leaks=leakCheck(x.prompt,x.roleId),n=S.roles.filter(y=>y.id!==x.roleId).length;
+  $('#auBody').innerHTML='<p><b>'+esc(role?role.name:'已刪除角色')+'</b>：'+esc(decision(x,round))+'</p>'+
+    '<p class="'+(leaks.length?'bad':'ok')+'">'+(leaks.length?'發現其他角色的私有設定原文：'+esc(leaks.join('、')):'洩漏檢查通過：送出內容不含其他 '+n+' 個角色的人格、技能、記憶或發言習慣原文。')+'</p>'+
+    (x.imgIds&&x.imgIds.length?'<p style="margin-bottom:4px">這次附上 '+x.imgIds.length+' 張圖片（依序為〔圖片 #1〕起）：</p>'+imgsHtml(x.imgIds):'')+(x.imgFail?'<p class="bad">圖片沒能送出（'+esc(x.imgFail)+'），這次只送了文字。</p>':'')+
+    '<h3>送出給 Claude 的完整內容（'+x.prompt.length+' 字）</h3><pre class="p">'+esc(x.prompt)+'</pre>'+
+    '<h3>Claude 回傳原文</h3><pre class="p">'+esc(x.raw||(x.err?errText(x.err):'（空白）'))+'</pre>';
+}
+
+/* ---------- roles dialog ---------- */
+function blankRole(){return{id:nid(),name:'',color:COLORS[S.roles.length%COLORS.length],tier:'default',persona:'',skills:'',memory:'',style:'',isNew:true}}
+function openRoles(id){const r=id?getRole(id):S.roles[0];S.draft=r?{...r}:blankRole();drawRoles();$('#dlgRoles').showModal()}
+function drawRoles(){
+  const d=S.draft,list=S.roles.slice();if(d.isNew)list.push(d);
+  $('#rlist').innerHTML=list.map(r=>'<button class="ri'+(r.id===d.id?' on':'')+'" data-rid="'+esc(r.id)+'" style="--c:'+color(r.color)+'"><span class="dot"></span>'+esc(r.name||'（新角色）')+'</button>').join('');
+  $('#rform').innerHTML='<div class="two"><label class="f"><span>名稱</span><input id="rfName" maxlength="20" value="'+esc(d.name)+'"></label><label class="f"><span>模型等級</span><select id="rfTier">'+Object.entries(TIERS).map(([k,v])=>'<option value="'+k+'"'+(d.tier===k?' selected':'')+'>Claude '+v+'</option>').join('')+'</select></label></div>'+
+    '<div class="f"><span>代表色</span><div class="sw">'+COLORS.map(c=>'<button type="button" class="'+(d.color===c?'on':'')+'" data-col="'+c+'" style="--c:'+c+'" aria-label="顏色 '+c+'"></button>').join('')+'</div></div>'+
+    '<label class="f"><span>別名 <small>對話紀錄裡的其他寫法，用頓號或逗號分隔；匯入對話時用來自動對應這個角色</small></span><input id="rfAliases" value="'+esc((d.aliases||[]).join('、'))+'"></label>'+
+    FIELDS.map(([k,label,hint])=>'<label class="f"><span>'+label+' <small>'+hint+'</small></span><textarea id="rf_'+k+'">'+esc(d[k])+'</textarea></label>').join('');
+  $('#roleDel').disabled=!!d.isNew;
+}
+function readDraft(){const d=S.draft;d.name=$('#rfName').value.trim();d.tier=$('#rfTier').value;d.aliases=uniq($('#rfAliases').value.split(/[、,，;；\n]/).map(x=>x.trim().slice(0,40)).filter(x=>x&&x!==d.name));FIELDS.forEach(([k])=>d[k]=$('#rf_'+k).value.trim())}
+function uniq(a){return[...new Set(a)]}
+function saveDraft(){
+  readDraft();const d=S.draft;if(!d.name){toast('請輸入名稱');return}
+  const role={...d};delete role.isNew;
+  const i=S.roles.findIndex(r=>r.id===role.id);if(i<0)S.roles.push(role);else S.roles[i]=role;
+  S.draft={...role};store.save('roles',role);drawRoles();renderAll();toast('已儲存 '+role.name);
+}
+
+/* ---------- rooms ---------- */
+function openRoomDlg(){
+  $('#roomForm').innerHTML=S.roles.length?'<label class="f"><span>聊天室名稱</span><input id="rmName" maxlength="40" value="新的討論"></label><label class="f"><span>主題與背景 <small>所有參與者都看得到</small></span><textarea id="rmTopic" style="min-height:110px"></textarea></label>'+
+    '<div class="f"><span>誰參與</span>'+S.roles.map(r=>'<label class="chk" style="--c:'+color(r.color)+'"><input type="checkbox" value="'+esc(r.id)+'" checked><span class="dot"></span>'+esc(r.name)+'</label>').join('')+'</div>'+
+    '<label class="f"><span>自動續聊上限 <small>你每說一次話，角色之間最多自己來回幾輪</small></span><input id="rmMax" type="number" min="1" max="40" value="8" style="max-width:120px"></label>'
+    :'<p>角色庫還是空的，先建立角色或載入範例。</p><div class="row"><button class="btn" id="goRoles">打開角色庫</button><button class="btn" id="demo2">載入範例</button></div>';
+  $('#roomCreate').disabled=!S.roles.length;$('#dlgRoom').showModal();
+}
+function createRoom(name,topic,ids,max){
+  const r={id:nid(),name:name||'新的討論',topic,roleIds:ids,muted:[],status:'open',maxTurns:max||8,created:Date.now(),messages:[]};
+  S.rooms.unshift(r);S.cur=r.id;S.aiTurns=0;S.paused=false;rememberCur();
+  addSys(r,'聊天室開啟，參與者：'+ids.map(id=>getRole(id).name).join('、'));renderAll();return r;
+}
+function rememberCur(){try{localStorage.setItem('mrc_cur',S.cur||'')}catch(e){}}
+async function endMeeting(){
+  const r=room();if(!r||r.status!=='open')return;
+  if(!await confirmBox('宣布散會？角色不會再發言，之後可以重新開會。'))return;
+  S.paused=true;r.status='ended';addSys(r,'主持人宣布散會');renderAll();openEnd(r);
+}
+function openEnd(r){
+  S.memDraft={roomId:r.id,items:r.roleIds.map(getRole).filter(Boolean).map(p=>({id:p.id,on:true,text:''}))};drawEnd();$('#memSave').disabled=true;$('#dlgEnd').showModal();
+}
+function drawEnd(){
+  const m=S.memDraft;
+  $('#endBody').innerHTML='<p style="margin-top:0">每個角色會以第一人稱，從自己的角度記下這場會議的重點，寫進他的「記憶」。下次開會他就會帶著這段記憶。</p>'+m.items.map((it,i)=>{const p=getRole(it.id);return '<div class="mem" style="--c:'+color(p.color)+'"><label class="chk"><input type="checkbox" data-mi="'+i+'"'+(it.on?' checked':'')+'><span class="dot"></span>'+esc(p.name)+'</label>'+(it.text||it.busy?'<textarea class="f" data-mt="'+i+'" style="width:100%;min-height:90px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 10px;font-size:16px;font-weight:400"'+(it.busy?' disabled':'')+'>'+esc(it.busy?'產生中…':it.text)+'</textarea>':'')+'</div>'}).join('');
+}
+function memPrompt(r,p){
+  return ['你是「'+p.name+'」。','人格與背景：'+(p.persona||'（未設定）'),'知識與技能：'+(p.skills||'（未設定）'),'既有記憶：'+(p.memory||'（無）'),'',
+    '以下是剛結束的聊天室「'+r.name+'」的公共聊天紀錄：',transcript(r,p.id),'',
+    '發言習慣：'+(p.style||'（未設定）'),
+    '請以你的第一人稱、用你自己的口吻與態度，寫下 120 字以內、之後還想記得的重點：別人的立場、達成的結論、你的承諾、疑慮或不滿。不要美化，也不要比你本人更客氣。只輸出記憶內文，使用繁體中文。'].join('\n');
+}
+async function genMemories(){
+  const m=S.memDraft,r=S.rooms.find(x=>x.id===m.roomId);if(!r)return;
+  $('#memGen').disabled=true;m.items.forEach(it=>{if(it.on)it.busy=true});drawEnd();
+  await pool(m.items.filter(it=>it.on).map(it=>async()=>{
+    try{it.text=(await ask(memPrompt(r,getRole(it.id)),'quick')).trim().slice(0,400)}catch(e){it.text='';toast('產生失敗：'+errText(e))}
+    it.busy=false;drawEnd();
+  }),3);
+  $('#memGen').disabled=false;$('#memSave').disabled=!m.items.some(it=>it.on&&it.text);
+}
+function saveMemories(){
+  const m=S.memDraft,r=S.rooms.find(x=>x.id===m.roomId);
+  document.querySelectorAll('[data-mt]').forEach(t=>{m.items[+t.dataset.mt].text=t.value.trim()});
+  let n=0;
+  m.items.forEach(it=>{const p=getRole(it.id);if(!it.on||!it.text||!p)return;p.memory=(p.memory?p.memory+'\n':'')+'【'+today()+' '+(r?r.name:'')+'】'+it.text;store.save('roles',p);n++});
+  $('#dlgEnd').close();toast('已寫入 '+n+' 個角色的記憶');renderAll();
+}
+function confirmBox(t){return new Promise(res=>{const d=$('#dlgAsk');$('#askTx').textContent=t;d.returnValue='';d.onclose=()=>res(d.returnValue==='yes');d.showModal()})}
+
+/* ---------- sample content ---------- */
+function loadDemo(){
+  const mk=(name,c,tier,persona,skills,style)=>({id:nid(),name,color:c,tier,persona,skills,memory:'',style});
+  const roles=[
+    mk('阿哲',COLORS[1],'default','效能工程師，十年後端調校經驗。相信「沒有量測就沒有優化」，對未經壓測就上線非常反感，也看不起為了新而新的技術。','C#、SQL Server 執行計畫與索引、快取策略、壓力測試、APM 監控數據判讀。','直接，常用數字說話，一次一到兩句。不同意時會直接講「這個我不同意」。'),
+    mk('美玲',COLORS[3],'default','維運與機房負責人，管預算與硬體。經歷過好幾次半夜當機，非常保守，最在意尖峰負載和成本。','IIS、VM 資源配置、CPU 與記憶體容量規劃、監控告警、備援與還原演練、採購預算。','話不多，只在資源、穩定度或成本有風險時開口，常反問「尖峰時會怎樣？」'),
+    mk('Kevin',COLORS[4],'default','架構師，熱愛新技術，一直想把舊 WebForm 拆成微服務，覺得不轉型就會被淘汰。','.NET 8、ASP.NET Core Web API、Docker、訊息佇列、OpenAPI、API Gateway、雲端架構。','健談、樂觀，常一次連講好幾則，喜歡畫大藍圖。'),
+    mk('雅婷',COLORS[0],'default','資安工程師，做過多次稽核與事件應變。認為對外開放的 API 預設就是被攻擊的目標。','OWASP API Security Top 10、OAuth 2.0 與 API 金鑰管理、速率限制、日誌稽核、個資法。','平常沉默，一旦看到安全風險會連發好幾則，語氣嚴肅但具體。')
+  ];
+  roles.forEach(r=>{S.roles.push(r);store.save('roles',r)});
+  createRoom('訂單查詢 API 改版','舊的 WebForm 訂單查詢頁要改成 API，讓外部合作廠商串接。尖峰預估每秒 200 次查詢，資料表約 3000 萬筆。現有兩台 4 核 8GB 的 VM，今年預算不增加，三個月內要上線。',roles.map(r=>r.id),8);
+  toast('已載入 4 個範例角色。丟一個問題給他們吧');$('#inp').focus();
+}
+
+/* ---------- export / import ---------- */
+async function exportJSON(){
+  const rooms=S.rooms.map(trimRoom),ids=uniq(rooms.flatMap(r=>r.messages.flatMap(m=>m.imgs||[])));
+  await Promise.all(ids.map(loadImg));
+  const images={};ids.forEach(id=>{const v=S.imgs.get(id);if(v&&v.data)images[id]=v.data});
+  return JSON.stringify({format:'multi-role-chat',version:1,exported:new Date().toLocaleString(),roles:S.roles,rooms,images},null,1);
+}
+async function doExport(){
+  const data=await exportJSON(),d=new Date(),name='multi-role-chat-'+d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()+'.json';
+  if(S.dl){try{await S.dl.save({filename:name,data});toast('已送出下載：'+S.roles.length+' 個角色、'+S.rooms.length+' 個聊天室');return}catch(e){}}
+  try{await navigator.clipboard.writeText(data);toast('無法下載，已改為複製 JSON 到剪貼簿')}catch(e){toast('無法下載也無法複製')}
+}
+function doImport(text){
+  let j;try{j=JSON.parse(text)}catch(e){toast('不是有效的 JSON');return}
+  if(!j||j.format!=='multi-role-chat'||!Array.isArray(j.roles)){toast('檔案格式不符，需要本頁匯出的 JSON');return}
+  const str=v=>typeof v==='string'?v.slice(0,8000):'',ids=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'):[];
+  let nr=0,nm=0;
+  for(const x of j.roles){
+    if(!x||!str(x.name))continue;
+    const r={id:str(x.id)||nid(),name:str(x.name).slice(0,20),color:color(x.color),tier:TIERS[x.tier]?x.tier:'default',persona:str(x.persona),skills:str(x.skills),memory:str(x.memory),style:str(x.style),aliases:ids(x.aliases).map(a=>a.slice(0,40)).slice(0,20)};
+    const i=S.roles.findIndex(y=>y.id===r.id);if(i<0)S.roles.push(r);else S.roles[i]=r;store.save('roles',r);nr++;
+  }
+  for(const x of Array.isArray(j.rooms)?j.rooms:[]){
+    if(!x||!str(x.id))continue;
+    const r={id:str(x.id),name:str(x.name)||'匯入的聊天室',topic:str(x.topic),roleIds:ids(x.roleIds),muted:ids(x.muted),status:x.status==='open'?'open':'ended',maxTurns:Math.max(1,Math.min(40,+x.maxTurns||8)),created:+x.created||Date.now(),
+      messages:(Array.isArray(x.messages)?x.messages:[]).filter(m=>m&&typeof m.text==='string'&&typeof m.who==='string').slice(-400).map(m=>({id:str(m.id)||nid(),t:+m.t||Date.now(),who:m.who,name:str(m.name),color:str(m.color),text:m.text.slice(0,4000),imgs:ids(m.imgs).slice(0,8),round:null}))};
+    const i=S.rooms.findIndex(y=>y.id===r.id);if(i<0)S.rooms.push(r);else S.rooms[i]=r;store.save('rooms',r);nm++;
+  }
+  if(j.images&&typeof j.images==='object')for(const [id,d] of Object.entries(j.images)){if(typeof d==='string'&&d.length<3e6&&IMG_RE.test(d)){S.imgs.set(id,{data:d,blob:dataToBlob(d)});store.saveImg(id,d)}}
+  S.rooms.sort((a,b)=>b.created-a.created);
+  if(!room()&&S.rooms[0]){S.cur=S.rooms[0].id;rememberCur()}
+  if($('#dlgRoles').open){S.draft=S.roles[0]?{...S.roles[0]}:blankRole();drawRoles()}
+  renderAll();toast('已匯入 '+nr+' 個角色、'+nm+' 個聊天室');
+}
+$('#impFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)doImport(await f.text())});
+$('#imgIn').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';addFiles(fs)});
+$('#inp').addEventListener('paste',e=>{const cd=e.clipboardData;const fs=cd?[...cd.files].filter(f=>/^image\//.test(f.type)):[];if(!fs.length)return;if(![...cd.types].includes('text/plain'))e.preventDefault();addFiles(fs)});
+{const zone=document.querySelector('.room');
+zone.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();zone.classList.add('drag')}});
+zone.addEventListener('dragleave',e=>{if(!zone.contains(e.relatedTarget))zone.classList.remove('drag')});
+zone.addEventListener('drop',e=>{if(!e.dataTransfer||!e.dataTransfer.files.length)return;e.preventDefault();zone.classList.remove('drag');addFiles(e.dataTransfer.files)});}
+document.addEventListener('click',e=>{const im=e.target.closest('img[data-img]');if(!im)return;$('#bigImg').src=im.src;$('#dlgImg').showModal()});
+
+/* ---------- import from a conversation transcript ---------- */
+const CV_FIELDS=[['persona','人格與背景'],['skills','知識與技能'],['style','發言習慣'],['memory','記憶']];
+const norm=t=>String(t||'').replace(/\s+/g,'').toLowerCase();
+function openConv(){S.conv={step:'input',text:S.conv?S.conv.text:''};drawConv();$('#dlgConv').showModal()}
+function clip(t){return t.length<=30000?t:t.slice(0,12000)+'\n……（中間省略 '+(t.length-30000)+' 字）……\n'+t.slice(-18000)}
+function convPrompt(t){
+  return ['以下是一段多人對話紀錄。請分析它，替每位發言者建立角色設定，讓他們能在多角色聊天室裡被重現。',
+'規則：',
+'1. 找出所有發言者。若某位明顯是主持人、提問者或使用者本人（例如「主持人」「我」「User」），把他放在 host，不建立角色。看不出來就設為 null。',
+'2. 每個角色只根據他在對話中的實際言行推斷，看不出來的就寫得保守，不要編造具體經歷：',
+'   persona：人格、立場、在意的事，80 到 200 字。',
+'   skills：他展現出的知識與專長。',
+'   style：發言習慣，話量、語氣、常用說法、通常一次講幾句。',
+'   memory：以他的第一人稱和他自己的口吻，記下這段對話裡他的立場、承諾、對其他人的看法與不滿，120 字以內。',
+'   保留稜角：情緒化、不禮貌、尖酸、粗話、口頭禪、固執、愛打斷人等特徵要照實寫出來，不要美化成「語氣較直接」這類中性說法。他在對話中怎麼對待別人，就怎麼描述。',
+'   style 的最後附上 2 到 4 句最能代表他語氣的原話，逐字引用，格式為：代表性原話：「…」「…」',
+'3. labels：這位發言者在紀錄中出現的名稱寫法，逐字照抄，可以有多個。',
+'4. 最多 8 個角色。topic 是這段對話的主題與背景（150 字以內），roomName 是 20 字以內的聊天室名稱。',
+'5. 使用繁體中文（台灣用語）。',
+'只回覆一個 JSON，不要其他文字：',
+'{"roomName":"","topic":"","host":{"labels":[""]},"roles":[{"name":"","labels":[""],"persona":"","skills":"","style":"","memory":""}]}',
+'','對話紀錄：','<<<',clip(t),'>>>'].join('\n');
+}
+function autoMatch(name,labels){
+  const keys=[name,...labels].map(norm).filter(Boolean);
+  return S.roles.find(x=>[x.name,...(x.aliases||[])].map(norm).some(k=>keys.includes(k)))||null;
+}
+function cleanConv(j){
+  const s=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'',arr=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim().slice(0,40)):[];
+  const roles=(Array.isArray(j&&j.roles)?j.roles:[]).filter(x=>x&&s(x.name,20)).slice(0,8).map((x,i)=>{
+    const name=s(x.name,20),labels=arr(x.labels);if(!labels.includes(name))labels.push(name);
+    const m=autoMatch(name,labels);
+    return{action:m?m.id:'new',match:m?m.id:null,name,labels,tier:'default',color:COLORS[(S.roles.length+i)%COLORS.length],persona:s(x.persona,1500),skills:s(x.skills,1500),style:s(x.style,1200),memory:s(x.memory,800)};
+  });
+  const hl=j&&j.host&&typeof j.host==='object'?arr(j.host.labels):[];
+  return{roomName:s(j&&j.roomName,40)||'匯入的對話',topic:s(j&&j.topic,1500),host:hl,roles};
+}
+const escRe=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function parseTranscript(text,speakers){
+  const TIME='(?:(?:上午|下午|AM|PM|am|pm)\\s*)?\\d{1,2}:\\d{2}(?::\\d{2})?',T='(?:[\\[(（【]?'+TIME+'[\\])）】]?\\s*)?';
+  const pats=[];
+  speakers.forEach(sp=>sp.labels.forEach(l=>{const a=escRe(l);pats.push({sp,len:l.length,
+    inline:new RegExp('^\\s*'+T+'[\\[【(（「]?'+a+'[\\]】)）」]?\\s*'+T+'[:：\\t]\\s*(.*)$'),
+    brack:new RegExp('^\\s*'+T+'[\\[【]'+a+'[\\]】]\\s*(.+)$'),
+    alone:new RegExp('^\\s*'+T+'[\\[【]?'+a+'[\\]】]?\\s*'+T+'$')})}));
+  pats.sort((x,y)=>y.len-x.len);
+  const msgs=[];let cur=null,skipped=0;
+  for(const raw of text.replace(/\r/g,'').split('\n')){
+    const line=raw.trimEnd();
+    if(!line.trim()){if(cur&&cur.text)cur.text+='\n';continue}
+    let hit=null;
+    for(const p of pats){let m;if((m=line.match(p.inline))||(m=line.match(p.brack))){hit={sp:p.sp,text:m[1]||''};break}if(p.alone.test(line)){hit={sp:p.sp,text:''};break}}
+    if(hit){cur={sp:hit.sp,text:hit.text};msgs.push(cur);continue}
+    if(/^\s*\d{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}/.test(line)&&line.trim().length<30)continue;
+    if(cur)cur.text+=(cur.text&&!cur.text.endsWith('\n')?'\n':'')+line.trim();else skipped++;
+  }
+  return{msgs:msgs.map(m=>({sp:m.sp,text:m.text.replace(/\n{2,}/g,'\n').trim()})).filter(m=>m.text),skipped};
+}
+function convSpeakers(R){
+  const list=R.roles.map((r,i)=>({labels:r.labels,idx:i,name:r.name}));
+  if(R.host.length)list.push({labels:R.host,host:true,name:'主持人'});
+  return list;
+}
+const isUpdate=a=>a!=='new'&&a!=='skip'&&!!getRole(a);
+function updateGroups(R){
+  const g=new Map();
+  R.roles.forEach((r,i)=>{if(isUpdate(r.action)){if(!g.has(r.action))g.set(r.action,[]);g.get(r.action).push(i)}});
+  return g;
+}
+function actOptions(r){
+  return '<option value="new"'+(r.action==='new'?' selected':'')+'>新建角色</option>'+
+    S.roles.map(x=>'<option value="'+esc(x.id)+'"'+(r.action===x.id?' selected':'')+'>更新既有角色：'+esc(x.name)+(r.match===x.id?'（名稱相符）':'')+'</option>').join('')+
+    '<option value="skip"'+(r.action==='skip'?' selected':'')+'>不建立</option>';
+}
+function drawConv(){
+  const c=S.conv,body=$('#convBody'),foot=$('#convFoot');
+  if(c.step==='input'){
+    body.innerHTML='<p style="margin-top:0">貼上一段多人對話，例如會議紀錄、群組聊天匯出或逐字稿。Claude 會辨識發言者，依各自的言行推斷人格、技能、發言習慣與記憶。已經在角色庫裡的人，可以把這次的新資訊整合進他原本的設定。</p>'+
+      '<label class="f"><span>對話內容 <small id="cvLen">'+c.text.length+' 字</small></span><textarea id="cvText" style="min-height:260px" placeholder="例如：&#10;A君：三週後上線沒問題&#10;B君：那是日期還是願望？我要能跟上面交代的日子"></textarea></label>'+
+      '<div class="row"><button class="btn" id="cvFile">選擇文字檔</button><span style="font-size:13px;color:var(--mute)">超過 3 萬字時，只取開頭與結尾送去分析</span></div>'+(c.err?'<p class="bad">'+esc(c.err)+'</p>':'');
+    $('#cvText').value=c.text;
+    foot.innerHTML='<button class="btn pri" id="cvGo">分析對話</button>';
+  }else if(c.step==='busy'||c.step==='merging'){
+    const n=c.step==='busy'?0:updateGroups(c.result).size;
+    body.innerHTML='<p>'+(c.step==='busy'?'Claude 正在分析 '+c.text.length+' 字的對話，辨識發言者與各自的設定…':'Claude 正在把這次的新資訊整合進 '+n+' 個既有角色…')+'</p><div class="think" style="padding-left:0">處理中<i></i><i></i><i></i></div>';
+    foot.innerHTML='<button class="btn pri" disabled>處理中</button>';
+  }else if(c.step==='review'){
+    const R=c.result,parsed=parseTranscript(c.text,convSpeakers(R));
+    const counts=R.roles.map((r,i)=>parsed.msgs.filter(m=>m.sp.idx===i).length),hostN=parsed.msgs.filter(m=>m.sp.host).length;
+    const nUp=updateGroups(R).size;
+    body.innerHTML='<div class="box" style="margin-bottom:14px"><label class="chk"><input type="checkbox" id="cvRoom"'+(c.makeRoom!==false?' checked':'')+'>同時開一個聊天室，把原對話放進公共面板，讓角色接著聊</label>'+
+      '<p style="font-size:14px;color:var(--mute);margin:2px 0 10px">辨識出 '+parsed.msgs.length+' 則訊息'+(hostN?'，其中 '+hostN+' 則是主持人（'+esc(R.host.join('、'))+'）':'，沒有認出主持人')+(parsed.skipped?'；開頭 '+parsed.skipped+' 行對不到發言者，已略過':'')+'。</p>'+
+      '<label class="f"><span>聊天室名稱</span><input id="cvName" maxlength="40" value="'+esc(R.roomName)+'"></label><label class="f" style="margin:0"><span>主題與背景 <small>所有參與者都看得到</small></span><textarea id="cvTopic">'+esc(R.topic)+'</textarea></label></div>'+
+      '<h3 style="margin-top:4px">辨識出的發言者（'+R.roles.length+'）</h3>'+(R.roles.length?R.roles.map((r,i)=>{
+        const up=isUpdate(r.action),tgt=up?getRole(r.action):null,pre=up?'這段對話推斷的':'';
+        return '<div class="box" style="margin-bottom:12px;border-left:5px solid '+color(up?tgt.color:r.color)+'">'+
+          '<div class="two"><label class="f"><span>處理方式</span><select data-cvact="'+i+'">'+actOptions(r)+'</select></label><p style="font-size:13px;color:var(--mute);margin:26px 0 0">紀錄中寫作「'+esc(r.labels.join('」「'))+'」・'+counts[i]+' 則發言</p></div>'+
+          (r.action==='skip'?'<p style="margin:0;font-size:14px;color:var(--mute)">不建立角色；他在聊天室裡的發言會以灰色顯示。</p>':
+          (up?'<p style="margin:0 0 10px;font-size:14px">下一步會把以下推斷，連同他這次的 '+counts[i]+' 則發言，整合進「'+esc(tgt.name)+'」原本的設定。</p>':
+            '<div class="two"><label class="f"><span>名稱</span><input data-cv="'+i+'" data-k="name" maxlength="20" value="'+esc(r.name)+'"></label><label class="f"><span>模型等級</span><select data-cv="'+i+'" data-k="tier">'+Object.entries(TIERS).map(([k,v])=>'<option value="'+k+'"'+(r.tier===k?' selected':'')+'>Claude '+v+'</option>').join('')+'</select></label></div>')+
+          CV_FIELDS.map(([k,label])=>'<label class="f"><span>'+pre+label+'</span><textarea data-cv="'+i+'" data-k="'+k+'">'+esc(r[k])+'</textarea></label>').join(''))+'</div>';
+      }).join(''):'<p class="bad">沒有辨識出角色，回上一步換一段對話試試。</p>');
+    foot.innerHTML='<button class="btn" id="cvBack">回上一步</button><button class="btn pri" id="cvMake"'+(R.roles.length?'':' disabled')+'>'+(nUp?'下一步：整合 '+nUp+' 個既有角色':'建立角色')+'</button>';
+  }else if(c.step==='merge'){
+    body.innerHTML='<p style="margin-top:0">以下是整合後的設定，可以直接修改。展開「原本的設定」可以對照。按「儲存」才會寫入角色庫。</p>'+c.merges.map((m,k)=>{
+      const role=getRole(m.tid);if(!role)return'';
+      return '<div class="box" style="margin-bottom:14px;border-left:5px solid '+color(role.color)+'"><h3 style="margin:0 0 4px">'+esc(role.name)+'</h3>'+
+        '<p style="margin:0 0 10px;font-size:14px" class="'+(m.err?'bad':'')+'">'+esc(m.err?'整合失敗（'+m.err+'），下面是把新記憶直接接在原本設定後面的版本，請手動調整。':(m.changes||'已整合。'))+'</p>'+
+        (m.newAliases.length?'<p style="margin:0 0 10px;font-size:13px;color:var(--mute)">會加入別名：'+esc(m.newAliases.join('、'))+'</p>':'')+
+        CV_FIELDS.map(([f,label])=>'<label class="f"><span>'+label+'</span><textarea data-mg="'+k+'" data-k="'+f+'" style="min-height:'+(f==='memory'?110:84)+'px">'+esc(m.out[f])+'</textarea></label>').join('')+
+        '<details><summary style="cursor:pointer;font-size:14px;font-weight:600">原本的設定</summary><pre class="p" style="margin-top:8px">'+esc(CV_FIELDS.map(([f,label])=>label+'：'+(m.before[f]||'（空）')).join('\n\n'))+'</pre></details></div>';
+    }).join('')+(c.result.roles.some(r=>r.action==='new')?'<p style="font-size:14px;color:var(--mute)">另外會新建 '+c.result.roles.filter(r=>r.action==='new').length+' 個角色。</p>':'');
+    foot.innerHTML='<button class="btn" id="cvBack2">回上一步</button><button class="btn pri" id="cvSave">儲存</button>';
+  }
+}
+function readConv(){
+  const c=S.conv;if(c.step!=='review')return;
+  document.querySelectorAll('[data-cv]').forEach(el=>{c.result.roles[+el.dataset.cv][el.dataset.k]=el.value.trim()});
+  document.querySelectorAll('[data-cvact]').forEach(el=>{c.result.roles[+el.dataset.cvact].action=el.value});
+  c.makeRoom=$('#cvRoom').checked;c.result.roomName=$('#cvName').value.trim()||'匯入的對話';c.result.topic=$('#cvTopic').value.trim();
+}
+async function convAnalyze(){
+  const c=S.conv;c.text=$('#cvText').value;c.err='';
+  if(c.text.trim().length<20){c.err='對話太短，至少貼幾句來回。';drawConv();return}
+  try{const j=JSON.parse(c.text);if(j&&j.format==='multi-role-chat'){$('#dlgConv').close();doImport(c.text);return}}catch(e){}
+  if(!S.sample){c.err='這個檢視無法呼叫 Claude，請在 claude.ai 開啟此頁。';drawConv();return}
+  c.step='busy';drawConv();
+  try{
+    const r=await S.sample(convPrompt(c.text),{modelTier:'complex',cache:false});
+    const j=parseJSON(r&&r.text);
+    if(!j)throw{message:r&&r.truncated?'回覆太長被截斷，請縮短對話或減少發言者再試':'Claude 的回覆不是有效的 JSON，請再試一次'};
+    c.result=cleanConv(j);c.step='review';c.makeRoom=true;c.merges=null;
+  }catch(e){c.step='input';c.err='分析失敗：'+errText(e)}
+  drawConv();
+}
+function mergePrompt(role,srcs,lines,R){
+  const block=(o,mem)=>'人格與背景：'+(o.persona||'（空）')+'\n知識與技能：'+(o.skills||'（空）')+'\n發言習慣：'+(o.style||'（空）')+'\n'+mem+'：'+(o.memory||'（空）');
+  return ['你要整合同一個人的角色設定。他已經有一份既有設定，現在從一段新的對話紀錄又推斷出新的設定。請產生整合後的設定。',
+'規則：',
+'1. persona、skills、style：保留既有設定中仍然成立的特質，用新對話的證據補充或修正。兩者矛盾時，以較具體、證據較多的為準，必要時寫成「通常…，但在…時會…」。不要把兩段直接接在一起，要整合成一段通順的描述。persona 300 字以內，skills 250 字以內，style 200 字以內。',
+'2. 保留稜角：整合時不要把情緒化、不禮貌、尖酸或固執的特質磨平，也不要改寫得更客氣、更成熟。style 裡的「代表性原話」要保留逐字引用，可以換成新對話裡更具代表性的原話，總共 2 到 5 句。',
+'3. memory 是他的第一人稱記憶，用他自己的口吻。保留既有記憶裡重要的事件、立場、承諾與恩怨，再加上一則新的「【'+today()+' '+R.roomName+'】…」。總長 600 字以內，太長就濃縮較舊的條目。',
+'4. changes：用一兩句話說明這次改了什麼。',
+'5. 使用繁體中文（台灣用語）。',
+'只回覆一個 JSON，不要其他文字：{"persona":"","skills":"","style":"","memory":"","changes":""}','',
+'【既有設定】','名字：'+role.name,block(role,'記憶'),'',
+'【從新對話「'+R.roomName+'」推斷的設定】',srcs.map(s=>block(s,'這次對話的記憶')).join('\n---\n'),'',
+'【他在新對話中的發言】（最多 40 則）',lines.length?lines.map(t=>'- '+t).join('\n'):'（沒有對到發言）'].join('\n');
+}
+async function convNext(){
+  readConv();
+  const c=S.conv,R=c.result,groups=updateGroups(R);
+  if(!R.roles.some(r=>r.action==='new'&&r.name)&&!groups.size){toast('沒有要建立或更新的角色');return}
+  if(!groups.size)return convCommit();
+  if(!S.sample){toast('這個檢視無法呼叫 Claude，無法整合');return}
+  c.step='merging';drawConv();
+  const parsed=parseTranscript(c.text,convSpeakers(R));
+  c.merges=await pool([...groups].map(([tid,idxs])=>async()=>{
+    const role=getRole(tid),srcs=idxs.map(i=>R.roles[i]);
+    const lines=parsed.msgs.filter(m=>idxs.includes(m.sp.idx)).map(m=>m.text.replace(/\n/g,' ').slice(0,300)).slice(-40);
+    const before={persona:role.persona,skills:role.skills,style:role.style,memory:role.memory};
+    const known=[role.name,...(role.aliases||[])].map(norm);
+    const newAliases=uniq(srcs.flatMap(s=>s.labels)).filter(l=>!known.includes(norm(l)));
+    try{
+      const r=await S.sample(mergePrompt(role,srcs,lines,R),{modelTier:'default',cache:false});
+      const j=parseJSON(r&&r.text);if(!j)throw{message:'回覆不是有效的 JSON'};
+      const s=(v,old)=>typeof v==='string'&&v.trim()?v.trim().slice(0,2000):old;
+      return{tid,idxs,before,newAliases,changes:typeof j.changes==='string'?j.changes.slice(0,300):'',out:{persona:s(j.persona,role.persona),skills:s(j.skills,role.skills),style:s(j.style,role.style),memory:s(j.memory,role.memory)}};
+    }catch(e){
+      return{tid,idxs,before,newAliases,err:errText(e),out:{persona:role.persona,skills:role.skills,style:role.style,memory:(role.memory?role.memory+'\n':'')+srcs.map(x=>'【'+today()+' '+R.roomName+'】'+x.memory).join('\n')}};
+    }
+  }),3);
+  c.step='merge';drawConv();
+}
+function convCommit(){
+  const c=S.conv,R=c.result;
+  if(c.step==='merge')document.querySelectorAll('[data-mg]').forEach(el=>{c.merges[+el.dataset.mg].out[el.dataset.k]=el.value.trim()});
+  const target={};let nNew=0,nUp=0;
+  R.roles.forEach((r,i)=>{
+    if(r.action!=='new'||!r.name)return;
+    const role={id:nid(),name:r.name,color:color(r.color),tier:TIERS[r.tier]?r.tier:'default',persona:r.persona,skills:r.skills,memory:r.memory,style:r.style,aliases:uniq(r.labels.filter(l=>norm(l)!==norm(r.name)))};
+    S.roles.push(role);store.save('roles',role);target[i]=role;nNew++;
+  });
+  (c.step==='merge'?c.merges:[]).forEach(m=>{
+    const role=getRole(m.tid);if(!role)return;
+    Object.assign(role,m.out);role.aliases=uniq([...(role.aliases||[]),...m.newAliases]).slice(0,20);
+    store.save('roles',role);m.idxs.forEach(i=>target[i]=role);nUp++;
+  });
+  if(c.makeRoom){
+    const parsed=parseTranscript(c.text,convSpeakers(R));
+    const room=createRoom(R.roomName,R.topic,uniq(Object.values(target).map(r=>r.id)),8);
+    let t=Date.now();
+    const push=m=>{m.id=nid();m.t=t++;room.messages.push(m)};
+    push({who:'sys',text:'以下是匯入的對話紀錄，共 '+parsed.msgs.length+' 則',round:null});
+    parsed.msgs.forEach(m=>{
+      if(m.sp.host)push({who:'user',text:m.text});
+      else{const role=target[m.sp.idx];if(role)push({who:role.id,name:role.name,color:role.color,text:m.text,round:null});else push({who:'ext:'+m.sp.name,name:m.sp.name,color:'#7a8a90',text:m.text,round:null})}
+    });
+    push({who:'sys',text:'匯入的紀錄到此為止。主持人可以發言，或按「繼續」讓大家接著聊',round:null});
+    saveRoom(room);renderChat.done=false;
+  }
+  renderAll();$('#dlgConv').close();
+  toast([nNew?'新建 '+nNew+' 個角色':'',nUp?'更新 '+nUp+' 個角色':'',c.makeRoom?'開了聊天室':''].filter(Boolean).join('、'));
+}
+$('#cvFileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;S.conv.text=(await f.text()).slice(0,200000);drawConv()});
+document.addEventListener('input',e=>{if(e.target.id==='cvText')$('#cvLen').textContent=e.target.value.length+' 字'});
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,[data-id],#topic');if(!t)return;
+  if(t.matches('[data-close]')){t.closest('dialog').close();return}
+  if(t.dataset.round){openAudit(t.dataset.round,t.dataset.role);return}
+  if(t.dataset.unpend!==undefined){S.pend.splice(+t.dataset.unpend,1);renderPend();return}
+  if(t.dataset.au){S.audit.idx=+t.dataset.au;drawAudit();return}
+  if(t.dataset.act==='nudge')return nudge(t.dataset.id);
+  if(t.dataset.act==='mute')return toggleMute(t.dataset.id);
+  if(t.dataset.act==='kick')return removeFromRoom(t.dataset.id);
+  if(t.dataset.rid){readDraft();const r=getRole(t.dataset.rid);S.draft=r?{...r}:S.draft;drawRoles();return}
+  if(t.dataset.col){S.draft.color=t.dataset.col;document.querySelectorAll('[data-col]').forEach(b=>b.classList.toggle('on',b.dataset.col===t.dataset.col));return}
+  if(t.classList.contains('pc')){t.classList.toggle('open');return}
+  switch(t.id){
+    case 'topic':t.classList.toggle('open');break;
+    case 'demo':case 'demo2':$('#dlgRoom').open&&$('#dlgRoom').close();loadDemo();break;
+    case 'emptyRoles':case 'openRoles':openRoles();break;
+    case 'goRoles':$('#dlgRoom').close();openRoles();break;
+    case 'newRoom':openRoomDlg();break;
+    case 'roleNew':if($('#rfName'))readDraft();S.draft=blankRole();drawRoles();$('#rfName').focus();break;
+    case 'roleSave':saveDraft();break;
+    case 'roleDel':(async()=>{const d=S.draft;if(!await confirmBox('刪除角色「'+d.name+'」？已發過的訊息會保留。'))return;S.roles=S.roles.filter(r=>r.id!==d.id);store.del('roles',d.id);S.draft=S.roles[0]?{...S.roles[0]}:blankRole();drawRoles();renderAll()})();break;
+    case 'roomCreate':{const ids=[...document.querySelectorAll('#roomForm input[type=checkbox]:checked')].map(x=>x.value);if(!ids.length){toast('至少選一個角色');break}createRoom($('#rmName').value.trim(),$('#rmTopic').value.trim(),ids,Math.max(1,Math.min(40,+$('#rmMax').value||8)));$('#dlgRoom').close();$('#inp').focus();break}
+    case 'endBtn':endMeeting();break;
+    case 'reopenBtn':{const r=room();r.status='open';S.paused=false;S.aiTurns=0;addSys(r,'主持人重新開會');renderAll();break}
+    case 'pauseBtn':S.paused=true;renderStatus();toast('這一輪結束後暫停');break;
+    case 'resumeBtn':S.paused=false;S.aiTurns=0;runFloor();break;
+    case 'invBtn':invite($('#invSel').value);break;
+    case 'delRoom':(async()=>{const r=room();if(!r||!await confirmBox('刪除聊天室「'+r.name+'」與全部訊息？'))return;S.rooms=S.rooms.filter(x=>x.id!==r.id);store.del('rooms',r.id);r.messages.flatMap(m=>m.imgs||[]).forEach(id=>store.delImg(id));S.cur=S.rooms[0]?S.rooms[0].id:null;S.paused=false;rememberCur();renderAll()})();break;
+    case 'memGen':genMemories();break;
+    case 'memSave':saveMemories();break;
+    case 'editRoom':{const r=room();if(!r)break;$('#edName').value=r.name;$('#edTopic').value=r.topic||'';$('#dlgEdit').showModal();$('#edName').focus();break}
+    case 'edSave':{const r=room();if(!r)break;const n=$('#edName').value.trim(),tp=$('#edTopic').value.trim();if(!n){toast('請輸入名稱');break}
+      const nameChanged=n!==r.name,topicChanged=tp!==(r.topic||'');r.name=n;r.topic=tp;$('#dlgEdit').close();
+      if(nameChanged)addSys(r,'主持人把聊天室名稱改為「'+n+'」');if(topicChanged)addSys(r,'主持人更新了主題與背景');
+      saveRoom(r);renderAll();break}
+    case 'attach':$('#imgIn').click();break;
+    case 'openConv':case 'convBtn2':openConv();break;
+    case 'cvFile':S.conv.text=$('#cvText').value;$('#cvFileIn').click();break;
+    case 'cvGo':convAnalyze();break;
+    case 'cvBack':readConv();S.conv.step='input';drawConv();break;
+    case 'cvBack2':S.conv.step='review';S.conv.merges=null;drawConv();break;
+    case 'cvMake':convNext();break;
+    case 'cvSave':convCommit();break;
+    case 'expBtn':doExport();break;
+    case 'impBtn':case 'impBtn2':$('#impFile').click();break;
+  }
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='roomSel'){S.cur=t.value;S.aiTurns=0;S.paused=false;rememberCur();renderChat.done=false;renderAll()}
+  if(t.id==='maxT'){const r=room();if(r){r.maxTurns=Math.max(1,Math.min(40,+t.value||8));saveRoom(r);renderStatus()}}
+  if(t.dataset.mi!==undefined){S.memDraft.items[+t.dataset.mi].on=t.checked}
+  if(t.dataset.cvact!==undefined){readConv();drawConv()}
+});
+$('#form').addEventListener('submit',e=>{e.preventDefault();send()});
+$('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send()}});
+
+window.addEventListener('unhandledrejection',e=>toast('發生錯誤：'+((e.reason&&e.reason.message)||e.reason)));
+window.addEventListener('error',e=>toast('發生錯誤：'+e.message));
+async function boot(){
+  renderAll();
+  await store.init();
+  try{S.roles=await store.load('roles');S.rooms=await store.load('rooms')}catch(e){toast('讀取資料逾時，重新整理再試一次')}
+  S.rooms.forEach(r=>{r.messages=r.messages||[];r.muted=r.muted||[];r.roleIds=r.roleIds||[]});
+  S.rooms.sort((a,b)=>b.created-a.created);
+  let last='';try{last=localStorage.getItem('mrc_cur')||''}catch(e){}
+  S.cur=(S.rooms.find(r=>r.id===last)||S.rooms[0]||{}).id||null;
+  renderAll();
+  try{if(window.claude&&claude.use)S.sample=await Promise.race([claude.use('sample'),sleep(12000).then(()=>null)])}catch(e){}
+  S.sampleTried=true;renderStatus();
+  try{const lim=S.sample&&S.sample.limits?await S.sample.limits():null;S.imgLimits=lim&&lim.images||null}catch(e){S.imgLimits=null}
+  $('#attach').hidden=!S.imgLimits;
+  try{if(window.claude&&claude.use)S.dl=await Promise.race([claude.use('downloads'),sleep(8000).then(()=>null)])}catch(e){}
+}
+boot();
+}
+</script>
+</body>
+</html>
