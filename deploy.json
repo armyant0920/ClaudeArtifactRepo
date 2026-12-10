@@ -1,0 +1,49 @@
+{
+  "note": "每個成品對應哪個 app 與分支、能力宣告、資料政策。能力宣告存在成品上而不在 HTML 裡，這裡是它的版本控制。",
+  "apps": {
+    "multi-role-chat": {
+      "path": "apps/multi-role-chat/index.html",
+      "title": "多角色模擬",
+      "icon": "chat",
+      "capabilities": {
+        "db": {},
+        "user": {},
+        "sample": {"images": true},
+        "downloads": {},
+        "ui": {"claims": "all"}
+      },
+      "dataFormat": "隱含 schema 1（尚未寫入 schemaVersion）；角色包 multi-role-chat-roles v1；完整備份 multi-role-chat v1",
+      "artifacts": [
+        {
+          "name": "正式版",
+          "slug": "b9e9a8ed-8353-4c00-93de-84fa2cdcf1b6",
+          "url": "https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9",
+          "source": "main（tag multi-role/v*）",
+          "dataPolicy": "keep-compatible",
+          "sharedLive": "owner"
+        }
+      ]
+    },
+    "snake-arena": {
+      "path": "apps/snake-arena/index.html",
+      "title": "貪食蛇策略競技場",
+      "icon": "game",
+      "capabilities": {
+        "sample": {},
+        "downloads": {},
+        "ui": {"claims": "all"}
+      },
+      "dataFormat": "不保存資料（比賽只在記憶體）；設定檔 snake-arena-config v1；賽後報告 JSON",
+      "artifacts": [
+        {
+          "name": "正式版",
+          "slug": "4fdb859e-3f22-44c0-9af0-3a5cf1baba56",
+          "url": "https://claude.ai/artifact/ArwtpVDWUuz5AevX4QLGc5",
+          "source": "main（tag snake/v*）",
+          "dataPolicy": "none",
+          "sharedLive": "owner"
+        }
+      ]
+    }
+  }
+}

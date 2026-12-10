@@ -1,0 +1,13 @@
+{
+  "name": "claude-artifact-repo",
+  "private": true,
+  "description": "AI 角色隔離實驗：多角色聊天室與貪食蛇策略競技場（Claude 成品）",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:multi-role": "node tests/run.js multi-role-chat",
+    "test:snake": "node tests/run.js snake-arena"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
+  }
+}

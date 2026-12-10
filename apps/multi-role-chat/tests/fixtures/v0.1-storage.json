@@ -1,0 +1,156 @@
+{
+ "note": "由 multi-role/v0.1.0 實際產生的 localStorage 內容，用來驗證新版讀得進舊資料",
+ "roles": [
+  {
+   "id": "qyio58r5az4s",
+   "name": "阿哲",
+   "color": "#1673c9",
+   "tier": "default",
+   "persona": "效能工程師，十年後端調校經驗。相信「沒有量測就沒有優化」，對未經壓測就上線非常反感，也看不起為了新而新的技術。",
+   "skills": "C#、SQL Server 執行計畫與索引、快取策略、壓力測試、APM 監控數據判讀。",
+   "memory": "",
+   "style": "直接，常用數字說話，一次一到兩句。不同意時會直接講「這個我不同意」。"
+  },
+  {
+   "id": "n83d16v5az4s",
+   "name": "美玲",
+   "color": "#11906c",
+   "tier": "default",
+   "persona": "維運與機房負責人，管預算與硬體。經歷過好幾次半夜當機，非常保守，最在意尖峰負載和成本。",
+   "skills": "IIS、VM 資源配置、CPU 與記憶體容量規劃、監控告警、備援與還原演練、採購預算。",
+   "memory": "",
+   "style": "話不多，只在資源、穩定度或成本有風險時開口，常反問「尖峰時會怎樣？」"
+  },
+  {
+   "id": "smg9lqw5az4s",
+   "name": "Kevin",
+   "color": "#7c4ddb",
+   "tier": "default",
+   "persona": "架構師，熱愛新技術，一直想把舊 WebForm 拆成微服務，覺得不轉型就會被淘汰。",
+   "skills": ".NET 8、ASP.NET Core Web API、Docker、訊息佇列、OpenAPI、API Gateway、雲端架構。",
+   "memory": "",
+   "style": "健談、樂觀，常一次連講好幾則，喜歡畫大藍圖。"
+  },
+  {
+   "id": "q64twrz5az4s",
+   "name": "雅婷",
+   "color": "#ff2e7e",
+   "tier": "default",
+   "persona": "資安工程師，做過多次稽核與事件應變。認為對外開放的 API 預設就是被攻擊的目標。",
+   "skills": "OWASP API Security Top 10、OAuth 2.0 與 API 金鑰管理、速率限制、日誌稽核、個資法。",
+   "memory": "",
+   "style": "平常沉默，一旦看到安全風險會連發好幾則，語氣嚴肅但具體。"
+  }
+ ],
+ "rooms": [
+  {
+   "id": "895g0gz5az4t",
+   "name": "訂單查詢 API 改版",
+   "topic": "舊的 WebForm 訂單查詢頁要改成 API，讓外部合作廠商串接。尖峰預估每秒 200 次查詢，資料表約 3000 萬筆。現有兩台 4 核 8GB 的 VM，今年預算不增加，三個月內要上線。",
+   "roleIds": [
+    "qyio58r5az4s",
+    "n83d16v5az4s",
+    "smg9lqw5az4s",
+    "q64twrz5az4s"
+   ],
+   "muted": [],
+   "status": "open",
+   "maxTurns": 8,
+   "created": 1796942728541,
+   "messages": [
+    {
+     "who": "sys",
+     "text": "聊天室開啟，參與者：阿哲、美玲、Kevin、雅婷",
+     "round": null,
+     "id": "azjfqec5az4t",
+     "t": 1796942728541
+    },
+    {
+     "who": "user",
+     "text": "這支 API 三個月能上線嗎？",
+     "id": "950a5sq5az6o",
+     "t": 1796942728608
+    },
+    {
+     "who": "q64twrz5az4s",
+     "name": "雅婷",
+     "color": "#ff2e7e",
+     "text": "雅婷 的意見",
+     "round": "3jw0k315az73",
+     "id": "94ox4fv5az73",
+     "t": 1796942728623
+    },
+    {
+     "who": "qyio58r5az4s",
+     "name": "阿哲",
+     "color": "#1673c9",
+     "text": "阿哲 的意見",
+     "round": "t071hpq5azfp",
+     "id": "an98ad55azfp",
+     "t": 1796942728933
+    },
+    {
+     "who": "smg9lqw5az4s",
+     "name": "Kevin",
+     "color": "#7c4ddb",
+     "text": "Kevin 的意見",
+     "round": "dsbngh15azob",
+     "id": "orkw7gs5azob",
+     "t": 1796942729243
+    },
+    {
+     "who": "n83d16v5az4s",
+     "name": "美玲",
+     "color": "#11906c",
+     "text": "美玲 的意見",
+     "round": "eu7xjht5azwy",
+     "id": "9pcsvzi5azwy",
+     "t": 1796942729554
+    },
+    {
+     "who": "smg9lqw5az4s",
+     "name": "Kevin",
+     "color": "#7c4ddb",
+     "text": "Kevin 的意見",
+     "round": "qcnsovb5b05l",
+     "id": "k7npui95b05l",
+     "t": 1796942729865
+    },
+    {
+     "who": "q64twrz5az4s",
+     "name": "雅婷",
+     "color": "#ff2e7e",
+     "text": "雅婷 的意見",
+     "round": "mc61usj5b0e8",
+     "id": "1pt87q15b0e8",
+     "t": 1796942730176
+    },
+    {
+     "who": "smg9lqw5az4s",
+     "name": "Kevin",
+     "color": "#7c4ddb",
+     "text": "Kevin 的意見",
+     "round": "f4vya255b0n1",
+     "id": "ceik5605b0n1",
+     "t": 1796942730493
+    },
+    {
+     "who": "n83d16v5az4s",
+     "name": "美玲",
+     "color": "#11906c",
+     "text": "美玲 的意見",
+     "round": "doyosfi5b0vn",
+     "id": "w6ccswz5b0vn",
+     "t": 1796942730803
+    },
+    {
+     "who": "sys",
+     "text": "已達自動續聊上限 8 輪，按「繼續」讓大家再聊。",
+     "round": null,
+     "id": "y7sj22x5b146",
+     "t": 1796942731110
+    }
+   ]
+  }
+ ]
+}
