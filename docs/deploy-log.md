@@ -13,5 +13,9 @@
 | 2026-12-10 18:52 | multi-role | 正式版 | 1796899959-bdbc | multi-role/v0.3.0 | |
 | 2026-12-10 21:06 | multi-role | 正式版 | 1796907986-5192 | multi-role/v0.4.0 | |
 | 2026-12-10 21:26 | multi-role | 正式版 | 1796909214-f19e | multi-role/v0.5.0 | |
+| 2026-12-11 06:51 | multi-role | 正式版 | 1796943068-9c02 | multi-role/v1.0.0 (d504785) | 第一個從 git 發布的版本 |
+| 2026-12-11 06:51 | snake | 正式版 | 1796943070-5312 | snake/v1.0.0 (d504785) | 第一個從 git 發布的版本 |
+
+git 欄位寫 tag 和 commit；tag 由使用者在本機執行 `scripts/push-tags.sh` 推上 GitHub，commit 才是最終依據。
 
 v0.x 的 commit 是在建立 repo 時依發布順序重建的：原始上傳檔加上當時套用的修改，最後一版與線上成品逐位元比對一致。

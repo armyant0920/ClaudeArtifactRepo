@@ -29,8 +29,9 @@ docs/deploy-log.md         每一次發布的紀錄（成品版本 ↔ git tag/c
 
 - 分支：`main` 永遠等於各 app 正式版的來源；開發用 `<app>/<主題>`，例如 `multi-role/schema-version`。
 - tag：`<app>/vX.Y.Z`。MAJOR＝資料或匯出格式不相容；MINOR＝新功能；PATCH＝修正。
+- **這個雲端環境推不了 tag**（網路代理對 tag 推送回 403，不要繞過）。發版時照常在本地打 tag，並在 `scripts/push-tags.sh` 追加一行 `t <tag> <短 commit>`，提醒使用者在本機執行；`docs/deploy-log.md` 一律同時寫 tag 與 commit。
 - 版本號寫在 `index.html` 的 `<meta name="app-version" content="X.Y.Z">`，頁面會顯示它。發版時一併更新 CHANGELOG。
-- 正式版發布流程：合併進 main → 更新 CHANGELOG 與 app-version → `npm test` → commit → tag → `git push --follow-tags` → publish_files 到 deploy.json 裡的正式版成品（label 如上）→ 寫 deploy-log → commit、push。
+- 正式版發布流程：合併進 main → 更新 CHANGELOG 與 app-version → `npm test` → commit → tag（並追加到 scripts/push-tags.sh）→ `git push origin main` → publish_files 到 deploy.json 裡的正式版成品（label 如上）→ 寫 deploy-log → commit、push。
 - 使用者說「退回某版」：checkout 該 tag 的檔案，發布到正式版，並在 main 上 commit 一筆還原（不改寫歷史），寫 deploy-log。先提醒使用者按「完整備份」。
 
 ## 成品（artifact）
