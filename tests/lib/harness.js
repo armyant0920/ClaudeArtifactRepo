@@ -18,6 +18,9 @@ function load(htmlPath, {sample, imageLimits = null, storage = {}, backend = nul
         this.open = false; this.dispatchEvent(new w.Event('close'));
       };
       w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      if (!w.TextEncoder) w.TextEncoder = TextEncoder;
+      if (!w.CSS) w.CSS = {};
+      if (!w.CSS.escape) w.CSS.escape = v => String(v).replace(/[^a-zA-Z0-9_-]/g, ch => '\\' + ch);
       for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
       const s = async (input, opts = {}) => {
         calls.push({input, opts, images: (opts.images || []).length});
