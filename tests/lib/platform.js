@@ -83,7 +83,10 @@ function createBackend({rules = []} = {}) {
         limit: n => collRef(path, {...q, limit: n}),
         get: () => Promise.resolve(querySnap(path, q, who)),
         onSnapshot(next, err) {
-          const l = {fire: () => next(querySnap(path, q, who))}; listeners.add(l); setTimeout(l.fire, 0);
+          // backend.snapDelay(path, who) -> ms lets a test model a collection that loads slowly on one device
+          const hold = Date.now() + (backend.snapDelay ? backend.snapDelay(path, who) || 0 : 0);
+          const l = {fire: () => { if (Date.now() >= hold) next(querySnap(path, q, who)) }};
+          listeners.add(l); setTimeout(l.fire, Math.max(0, hold - Date.now()) + 1);
           return () => listeners.delete(l);
         },
       };
