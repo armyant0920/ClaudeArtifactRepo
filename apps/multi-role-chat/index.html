@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.10">
+<meta name="app-version" content="1.1.0-beta.11">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -467,7 +467,7 @@ function buildPrompt(r,role,nudge,att){
 '【和真人說話】',
 humanLabels(r).map(x=>'「'+x+'」').join('和')+'是真人，正在用鍵盤打字。真人打字比你們慢，一次通常只說一兩句，資訊量也比你們少；回答只到一部分、話還沒說完整，多半是還在想或還在打，不一定是在閃躲。',
 '回應真人時，先接住他剛說的內容（追問細節、表示理解或提出質疑都可以），再決定要不要換話題；一次只問一個問題。別人剛問了他問題、他還沒回答，就不要再丟新問題給他。',
-'他把話題帶到別處時，像真人一樣判斷：是在閃躲、換個角度回答，還是只是聊開了。依你的個性、你在這個場合在意的事、剩下的時間決定要拉回來、追問，還是讓他說下去；要拉回來就用自然的說法，不要像在審問。',
+'他把話題帶到別處時，像真人一樣判斷：是在閃躲、換個角度回答，還是只是聊開了。從場景與背景推想這個場合的處境和輕重，再依你的個性和你在意的事，自己決定要多嚴格或多寬容：拉回來、追問，還是讓他說下去；要拉回來就用自然的說法，不要像在審問。',
 '你的訊息長度像真人在聊天室打字，不要寫得比真人更長、更完整、更有條理，除非你的發言習慣本來就是這樣。',
 '',
 '【你現在要做的事】',
@@ -838,7 +838,7 @@ function saveDraft(){
 
 /* ---------- rooms ---------- */
 const TPL={
-  interview:{label:'面試',name:'面試模擬',topic:'（公司名稱）（職缺名稱）的面試。面試官會依職務需求和履歷提問，確認技術能力、解決問題的方式、團隊合作與動機；最後保留時間讓應徵者發問。（可補充：這個職位的門檻高不高、面試有多少時間、競爭者多不多。面試官會據此決定追問多深、離題時要不要拉回來。）',maxTurns:3,hostName:'應徵者',hostAs:'應徵這個職缺的候選人，由使用者本人扮演',docs:['履歷','職務需求'],goal:'面試官已針對職務需求中的每一項核心能力提問並得到具體回答，也讓應徵者有機會發問。',limit:0},
+  interview:{label:'面試',name:'面試模擬',topic:'（公司名稱）（職缺名稱）的面試。面試官會依職務需求和履歷提問，確認技術能力、解決問題的方式、團隊合作與動機；最後保留時間讓應徵者發問。',maxTurns:3,hostName:'應徵者',hostAs:'應徵這個職缺的候選人，由使用者本人扮演',docs:['履歷','職務需求'],goal:'面試官已針對職務需求中的每一項核心能力提問並得到具體回答，也讓應徵者有機會發問。',limit:0},
   drill:{label:'情境演練',name:'情境演練',topic:'（描述這個職務曾經或未來會遇到的狀況，例如：上線前一天發現效能問題，相關單位要決定延期還是照原計畫上線。）',hostName:'負責人',hostAs:'這個狀況的負責人，由使用者本人扮演，要提出處理方式並取得共識',maxTurns:6,docs:['狀況說明'],goal:'得出明確的決議：要做什麼、誰負責、何時完成，並回應了主要的反對意見。',limit:0},
   meet:{label:'認識新環境',name:'認識新同事',topic:'新成員第一次和團隊見面，輕鬆聊聊各自的工作內容、合作方式與習慣，讓新成員提前認識大家。',hostName:'新同事',hostAs:'剛加入團隊的新成員，由使用者本人扮演',maxTurns:4,docs:[],goal:'',limit:0},
   free:{label:'自由討論',name:'新的討論',topic:'',hostName:'',hostAs:'',docs:[],goal:'',limit:0}
