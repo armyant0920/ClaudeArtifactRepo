@@ -36,6 +36,15 @@ module.exports = async html => {
   const roles = JSON.parse(w.localStorage.getItem('mrc_roles'));
   c.check('整合後沒有多出重複角色', roles.length === 4, roles.length);
   c.check('整合結果寫入角色', roles.find(r => r.name === '阿哲').persona === '整合後人格');
+  const zh = roles.find(r => r.name === '阿哲');
+  c.check('整合前先存一版（版本紀錄）', Array.isArray(zh.history) && zh.history.some(h => h.reason.startsWith('整合前') && h.persona && h.persona !== '整合後人格'));
+
+  // the role package is the cross-account contract: it must stay free of version history
+  t.click($('#expRoles'));
+  t.click($('#expSave'));
+  await t.waitFor(() => t.downloads.length === 2);
+  const pkg2 = JSON.parse(t.downloads[1].data);
+  c.check('有版本紀錄的角色匯出時不帶版本紀錄', pkg2.format === 'multi-role-chat-roles' && pkg2.roles.every(r => !('history' in r)) && pkg2.roles.find(r => r.name === '阿哲').persona === '整合後人格');
 
   t.click($('#openConv'));
   $('#cvText').value = '阿哲：上線前要壓測\n路人甲：好啦\n阿哲：不然出事你負責'; t.click($('#cvGo'));
