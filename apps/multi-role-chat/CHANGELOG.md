@@ -2,7 +2,7 @@
 
 成品：[多角色模擬](https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9)　版本號規則見根目錄 CLAUDE.md。
 
-## 未發布：v1.1.0-beta.11（分支 multi-role/examinee-mode，受試模式測試版成品）
+## 未發布：v1.1.0-beta.11（分支 multi-role/examinee-mode，受試模式測試版成品 c30d）
 - 面試範本的場景說明拿掉 beta.10 加的「可補充職位門檻、時間、競爭者」提示：那只是使用者舉的例子，不該變成面試專用的欄位或清單。
 - 「和真人說話」的提示改成讓角色從場景與背景自己推想處境，決定要多嚴格或多寬容，不列舉要考慮哪些因素。
 
