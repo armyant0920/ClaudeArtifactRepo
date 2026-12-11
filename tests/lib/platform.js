@@ -104,10 +104,10 @@ function createBackend({rules = []} = {}) {
   }
 
   function roomFor(who) {
-    const me = {peer: 'p' + (++peerSeq), by: who.uid, presence: {}, kind: 'viewer'};
+    const me = {peer: 'p' + (++peerSeq), by: who.anon ? null : who.uid, presence: {}, kind: 'viewer'};   // anon: the platform did not vouch for this sender
     peers.set(me.peer, me);
     // every receiver sees peers from its own side (isMe / sameTab are relative to the receiver)
-    const viewFor = (rx, p) => ({peer: p.peer, by: p.by, isMe: p.by === rx.by, sameTab: p.peer === rx.peer, kind: p.kind, guest: false, presence: Object.freeze({...p.presence}), updatedAt: Date.now()});
+    const viewFor = (rx, p) => ({peer: p.peer, by: p.by, isMe: p.by !== null && p.by === rx.by, sameTab: p.peer === rx.peer, kind: p.kind, guest: false, presence: Object.freeze({...p.presence}), updatedAt: Date.now()});
     const allFor = rx => [...peers.values()].map(p => viewFor(rx, p));
     const all = () => allFor(me);
     const broadcast = (changed, joined) => setTimeout(() => {
