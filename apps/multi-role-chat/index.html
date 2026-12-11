@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.4">
+<meta name="app-version" content="1.1.0-beta.5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -753,14 +753,22 @@ function drawRoles(){
   $('#rform').innerHTML='<div class="two"><label class="f"><span>名稱</span><input id="rfName" maxlength="20" value="'+esc(d.name)+'"></label><label class="f"><span>模型等級</span><select id="rfTier">'+Object.entries(TIERS).map(([k,v])=>'<option value="'+k+'"'+(d.tier===k?' selected':'')+'>Claude '+v+'</option>').join('')+'</select></label></div>'+
     '<div class="f"><span>代表色</span><div class="sw">'+COLORS.map(c=>'<button type="button" class="'+(d.color===c?'on':'')+'" data-col="'+c+'" style="--c:'+c+'" aria-label="顏色 '+c+'"></button>').join('')+'</div></div>'+
     '<label class="f"><span>別名 <small>對話紀錄裡的其他寫法，用頓號或逗號分隔；匯入對話時用來自動對應這個角色</small></span><input id="rfAliases" value="'+esc((d.aliases||[]).join('、'))+'"></label>'+
-    FIELDS.map(([k,label,hint])=>'<label class="f"><span>'+label+' <small>'+hint+'</small></span><textarea id="rf_'+k+'">'+esc(d[k])+'</textarea></label>').join('');
+    FIELDS.map(([k,label,hint])=>'<label class="f"><span>'+label+' <small>'+hint+'</small></span><textarea id="rf_'+k+'">'+esc(d[k])+'</textarea></label>').join('')+
+    ((d.history||[]).length?'<details class="f"><summary style="cursor:pointer">版本紀錄（'+d.history.length+'） <small>每次編輯、整合、寫入記憶前自動保存，最多 10 版</small></summary>'+d.history.map((h,idx)=>({h,idx})).reverse().map(({h,idx})=>'<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row" style="justify-content:space-between"><span style="font-weight:400">'+esc(new Date(h.t).toLocaleString())+'・'+esc(h.reason||'')+'</span><button class="btn" type="button" data-restore="'+idx+'">還原這一版</button></div><pre class="p" style="margin-top:6px;max-height:160px">'+esc(FIELDS.map(([f,l])=>l+'：'+(h[f]||'（空）')).join('\n\n'))+'</pre></div>').join('')+'</details>':'');
   $('#roleDel').disabled=!!d.isNew;
 }
 function readDraft(){const d=S.draft;d.name=$('#rfName').value.trim();d.tier=$('#rfTier').value;d.aliases=uniq($('#rfAliases').value.split(/[、,，;；\n]/).map(x=>x.trim().slice(0,40)).filter(x=>x&&x!==d.name));FIELDS.forEach(([k])=>d[k]=$('#rf_'+k).value.trim())}
 function uniq(a){return[...new Set(a)]}
+const SNAP_KEYS=['persona','skills','style','memory'];
+function snapshotRole(role,reason){
+  if(!role)return;role.history=Array.isArray(role.history)?role.history:[];
+  role.history.push({t:Date.now(),reason,...Object.fromEntries(SNAP_KEYS.map(k=>[k,role[k]||'']))});
+  if(role.history.length>10)role.history=role.history.slice(-10);
+}
 function saveDraft(){
   readDraft();const d=S.draft;if(!d.name){toast('請輸入名稱');return}
   const role={...d};delete role.isNew;
+  const old=getRole(role.id);if(old&&SNAP_KEYS.some(k=>(old[k]||'')!==(role[k]||''))){snapshotRole(old,'手動編輯前');role.history=old.history}
   const i=S.roles.findIndex(r=>r.id===role.id);if(i<0)S.roles.push(role);else S.roles[i]=role;
   S.draft={...role};store.save('roles',role);drawRoles();renderAll();toast('已儲存 '+role.name);
 }
@@ -892,12 +900,24 @@ async function genMemories(){
   }),3);
   $('#memGen').disabled=false;$('#memSave').disabled=!m.items.some(it=>it.on&&it.text);
 }
-function saveMemories(){
+const MEM_MAX=700;
+function condensePrompt(p,mem){
+  return ['以下是「'+p.name+'」的第一人稱記憶，由很多次會議與對話累積而成。','發言習慣：'+(p.style||'（未設定）'),'','【目前的記憶】',mem,'',
+    '請整理成 600 字以內：保留每一則的日期與場合標記，以及重要的事件、立場、承諾與恩怨；重複的事件合併；越舊的條目越精簡，最近的保留細節。用他自己的口吻，不要改寫得更客氣或更正面，也不要加入記憶裡沒有的事。只輸出整理後的記憶內文，使用繁體中文。'].join('\n');
+}
+async function saveMemories(){
   const m=S.memDraft,r=S.rooms.find(x=>x.id===m.roomId);
   document.querySelectorAll('[data-mt]').forEach(t=>{m.items[+t.dataset.mt].text=t.value.trim()});
-  let n=0;
-  m.items.forEach(it=>{const p=getRole(it.id);if(!it.on||!it.text||!p)return;p.memory=(p.memory?p.memory+'\n':'')+'【'+today()+' '+(r?r.name:'')+'】'+it.text;store.save('roles',p);n++});
-  $('#dlgEnd').close();toast('已寫入 '+n+' 個角色的記憶');renderAll();
+  const todo=[];
+  m.items.forEach(it=>{const p=getRole(it.id);if(!it.on||!it.text||!p)return;snapshotRole(p,'散會寫入記憶前（'+(r?r.name:'')+'）');p.memory=(p.memory?p.memory+'\n':'')+'【'+today()+' '+(r?r.name:'')+'】'+it.text;todo.push(p)});
+  $('#dlgEnd').close();
+  const long=todo.filter(p=>p.memory.length>MEM_MAX);
+  if(long.length&&S.sample){
+    toast('有 '+long.length+' 個角色的記憶變長了，正在整理…');
+    await pool(long.map(p=>async()=>{try{const t=(await ask(condensePrompt(p,p.memory),'default')).trim();if(t&&t.length<p.memory.length){snapshotRole(p,'整理記憶前（未壓縮）');p.memory=t.slice(0,1200)}}catch(e){}}),3);
+  }
+  todo.forEach(p=>store.save('roles',p));
+  toast('已寫入 '+todo.length+' 個角色的記憶'+(long.length?'，其中 '+long.length+' 個已整理過':''));renderAll();
 }
 function confirmBox(t){return new Promise(res=>{const d=$('#dlgAsk');$('#askTx').textContent=t;d.returnValue='';d.onclose=()=>res(d.returnValue==='yes');d.showModal()})}
 
@@ -1028,7 +1048,7 @@ function doImport(text){
   let nr=0,nm=0;
   for(const x of j.roles){
     if(!x||!str(x.name))continue;
-    const r={id:str(x.id)||nid(),name:str(x.name).slice(0,20),color:color(x.color),tier:TIERS[x.tier]?x.tier:'default',persona:str(x.persona),skills:str(x.skills),memory:str(x.memory),style:str(x.style),aliases:ids(x.aliases).map(a=>a.slice(0,40)).slice(0,20)};
+    const r={id:str(x.id)||nid(),name:str(x.name).slice(0,20),color:color(x.color),tier:TIERS[x.tier]?x.tier:'default',persona:str(x.persona),skills:str(x.skills),memory:str(x.memory),style:str(x.style),aliases:ids(x.aliases).map(a=>a.slice(0,40)).slice(0,20),history:(Array.isArray(x.history)?x.history:[]).filter(h=>h&&typeof h==='object').slice(-10).map(h=>({t:+h.t||0,reason:str(h.reason).slice(0,80),persona:str(h.persona),skills:str(h.skills),style:str(h.style),memory:str(h.memory)}))};
     const i=S.roles.findIndex(y=>y.id===r.id);if(i<0)S.roles.push(r);else S.roles[i]=r;store.save('roles',r);nr++;
   }
   for(const x of Array.isArray(j.rooms)?j.rooms:[]){
@@ -1287,12 +1307,12 @@ function convCommit(){
   });
   R.roles.forEach((r,i)=>{
     if(!String(r.action).startsWith('ow:'))return;const role=getRole(r.action.slice(3));if(!role)return;
-    Object.assign(role,{persona:r.persona,skills:r.skills,style:r.style,memory:r.memory});role.aliases=uniq([...(role.aliases||[]),...r.labels.filter(l=>norm(l)!==norm(role.name))]).slice(0,20);
+    snapshotRole(role,'覆蓋前（匯入角色）');Object.assign(role,{persona:r.persona,skills:r.skills,style:r.style,memory:r.memory});role.aliases=uniq([...(role.aliases||[]),...r.labels.filter(l=>norm(l)!==norm(role.name))]).slice(0,20);
     store.save('roles',role);target[i]=role;nUp++;
   });
   (c.step==='merge'?c.merges:[]).forEach(m=>{
     const role=getRole(m.tid);if(!role)return;
-    Object.assign(role,m.out);role.aliases=uniq([...(role.aliases||[]),...m.newAliases]).slice(0,20);
+    snapshotRole(role,'整合前（'+(c.src==='pkg'?'匯入角色':'對話「'+(R.roomName||'')+'」')+'）');Object.assign(role,m.out);role.aliases=uniq([...(role.aliases||[]),...m.newAliases]).slice(0,20);
     store.save('roles',role);m.idxs.forEach(i=>target[i]=role);nUp++;
   });
   if(c.makeRoom){
@@ -1588,6 +1608,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.docdel!==undefined){readRoomForm();S.rd.docs.splice(+t.dataset.docdel,1);drawRoomForm();return}
   if(t.dataset.repi!==undefined){S.rep.idx=+t.dataset.repi;drawRep();return}
   if(t.dataset.oldrep){const r=S.rooms.find(x=>x.id===S.rep.roomId),x=r&&r.reports.find(y=>y.id===t.dataset.oldrep);if(x){S.rep.results=[x];S.rep.idx=0;S.rep.step='view';drawRep()}return}
+  if(t.dataset.restore!==undefined){(async()=>{const role=getRole(S.draft&&S.draft.id);if(!role){toast('先儲存這個角色');return}const h=(role.history||[])[+t.dataset.restore];if(!h)return;if(!await confirmBox('把「'+role.name+'」還原到 '+new Date(h.t).toLocaleString()+' 的版本？目前的內容會先存成一版。'))return;snapshotRole(role,'還原前');SNAP_KEYS.forEach(k=>role[k]=h[k]||'');store.save('roles',role);S.draft={...role};drawRoles();renderAll();toast('已還原')})();return}
   if(t.dataset.asgn==='cand'){assignCand(t.dataset.cid);return}
   if(t.dataset.asgn==='obs'){const sel=document.querySelector('[data-obsrole="'+CSS.escape(t.dataset.cid)+'"]');assignObs(t.dataset.cid,sel?sel.value:'');return}
   if(t.dataset.unobs){unassignObs(t.dataset.unobs);return}
