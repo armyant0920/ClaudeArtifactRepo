@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.12">
+<meta name="app-version" content="1.1.0-beta.13">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -210,6 +210,22 @@ body.exam .app{display:none}
 #exam .xst{margin-top:6px;font-size:14px;color:var(--pinkInk);font-weight:600;min-height:20px}
 .roster{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:14px}
 .roster span{display:flex;gap:6px;align-items:center}
+/* picker: a long list of people, compact, with count, select all / clear all and a filter */
+.pk{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--soft);flex-basis:100%;margin-top:4px}
+.pkh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px;font-size:13px;color:var(--mute);font-weight:600}
+input.pkf{flex:1;min-width:120px;min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:14px;font-weight:400}
+.pkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:2px 10px;max-height:236px;overflow:auto}
+.pkg label{display:flex;gap:6px;align-items:center;min-height:34px;font-weight:600;font-size:14px;min-width:0;cursor:pointer}
+.pkg label .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pkg input{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--pink);flex:none}
+[data-pkname][hidden]{display:none!important}
+.doc .vis input.pkf{width:auto;height:auto;min-height:34px;padding:0 10px}
+.doc .vis .pkg label{min-height:34px}
+.pkempty{font-size:13px;color:var(--mute);margin:4px 0}
+details.brief{border-top:1px solid var(--line);padding:6px 0}
+details.brief summary{cursor:pointer;font-weight:600;display:flex;gap:8px;align-items:center;min-height:34px}
+details.brief summary small{font-weight:400;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+details.brief textarea{width:100%;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 10px;font-size:16px;min-height:60px;margin-top:6px}
 #speakAs{min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 8px;font-size:14px;max-width:170px}
 #xbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px max(16px,2vw);border-bottom:1px solid var(--line);background:var(--soft);font-size:13px}
 #xbar[hidden]{display:none}
@@ -749,14 +765,14 @@ function renderSide(){
   if(!r){el.innerHTML='<div class="box"><p>還沒有聊天室。</p><p>角色庫裡有 '+S.roles.length+' 個角色。</p></div>';return}
   const parts=r.roleIds.map(getRole).filter(Boolean);
   const out=S.roles.filter(x=>!r.roleIds.includes(x.id));
-  el.innerHTML='<div><h3>參與者（'+parts.length+'）</h3><div class="plist">'+(parts.map(p=>{
+  el.innerHTML='<div data-pkscope="plist"><h3>參與者（'+parts.length+'）</h3>'+pkFilterInput('plist',parts.length)+'<div class="plist">'+(parts.map(p=>{
     const muted=r.muted.includes(p.id);
-    return '<div class="pc'+(muted?' muted':'')+(RS(r).thinking.has(p.id)?' thinking':'')+'" data-id="'+esc(p.id)+'" style="--c:'+color(p.color)+'"><div class="av">'+esc(p.name.slice(0,1))+'</div><div><div class="nm">'+esc(p.name)+'</div><div class="st">'+(muted?'禁言中':'Claude '+(TIERS[p.tier]||'標準'))+'</div></div>'+
+    return '<div class="pc'+(muted?' muted':'')+(RS(r).thinking.has(p.id)?' thinking':'')+'" data-id="'+esc(p.id)+'" data-pkname="'+esc(pkNames(p))+'"'+(pkMatch('plist',pkNames(p))?'':' hidden')+' style="--c:'+color(p.color)+'"><div class="av">'+esc(p.name.slice(0,1))+'</div><div><div class="nm">'+esc(p.name)+'</div><div class="st">'+(muted?'禁言中':'Claude '+(TIERS[p.tier]||'標準'))+'</div></div>'+
       '<div class="acts"><button class="btn" data-act="nudge" data-id="'+esc(p.id)+'"'+(r.status!=='open'?' disabled':'')+'>點名</button><button class="btn" data-act="mute" data-id="'+esc(p.id)+'">'+(muted?'解除禁言':'禁言')+'</button><button class="btn" data-act="kick" data-id="'+esc(p.id)+'">移出</button></div></div>';
   }).join('')||'<p class="st">沒有參與者</p>')+'</div></div>'+
   '<div class="box"><h3>受試模式</h3>'+examBox(r)+'</div>'+
   '<div class="box"><h3>邀請角色</h3><div class="row"><select id="invSel" aria-label="選擇要邀請的角色">'+(out.length?out.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join(''):'<option value="">角色都在場</option>')+'</select><button class="btn" id="invBtn"'+(out.length?'':' disabled')+'>加入</button></div></div>'+
-  (r.thoughtsOn===false?'<div class="box"><h3>內心獨白</h3><p style="margin:0">已關閉，可在「場景設定」開啟。</p></div>':'<div class="box"><h3>內心獨白</h3><p>只有你看得到，也只有他自己下次發言時會記得。勾選要在面板上顯示誰的：</p>'+parts.map(p=>'<label class="chk" style="--c:'+color(p.color)+'"><input type="checkbox" data-thshow="'+esc(p.id)+'"'+((r.thoughtHide||[]).includes(p.id)?'':' checked')+'><span class="dot"></span>'+esc(p.name)+'</label>').join('')+'</div>')+
+  (r.thoughtsOn===false?'<div class="box"><h3>內心獨白</h3><p style="margin:0">已關閉，可在「場景設定」開啟。</p></div>':'<div class="box"><h3>內心獨白</h3><p>只有你看得到，也只有他自己下次發言時會記得。勾選要在面板上顯示誰的：</p>'+picker('th',parts,id=>!(r.thoughtHide||[]).includes(id),'data-thshow',{each:true,empty:'沒有參與者'})+'</div>')+
   '<div class="box"><h3>自動續聊上限</h3><p>主持人每說一次話，角色之間最多自己來回幾輪，之後暫停等你。</p><div class="row"><input type="number" id="maxT" min="1" max="40" value="'+(r.maxTurns||8)+'" aria-label="自動續聊上限"> 輪</div></div>'+
   '<div class="box"><h3>隔離方式</h3><p>每個角色每次發言前，頁面程式各送一次獨立、無記憶的 Claude 呼叫，內容只有：他自己的設定與私下交代、場景、他看得到的資料、他自己之前的內心想法、公共面板最近 40 則。</p><p>點訊息旁的「送出內容」可以看逐字原文，以及有沒有混進別人設定的檢查結果。</p><button class="lnk" id="delRoom">刪除這個聊天室</button></div>';
 }
@@ -812,7 +828,8 @@ function blankRole(){return{id:nid(),name:'',color:COLORS[S.roles.length%COLORS.
 function openRoles(id){const r=id?getRole(id):S.roles[0];S.draft=r?{...r}:blankRole();drawRoles();$('#dlgRoles').showModal()}
 function drawRoles(){
   const d=S.draft,list=S.roles.slice();if(d.isNew)list.push(d);
-  $('#rlist').innerHTML=list.map(r=>'<button class="ri'+(r.id===d.id?' on':'')+'" data-rid="'+esc(r.id)+'" style="--c:'+color(r.color)+'"><span class="dot"></span>'+esc(r.name||'（新角色）')+'</button>').join('');
+  $('#rlist').dataset.pkscope='roles';
+  $('#rlist').innerHTML=pkFilterInput('roles',list.length)+list.map(r=>'<button class="ri'+(r.id===d.id?' on':'')+'" data-rid="'+esc(r.id)+'" data-pkname="'+esc(pkNames(r))+'"'+(r.id!==d.id&&!pkMatch('roles',pkNames(r))?' hidden':'')+' style="--c:'+color(r.color)+'"><span class="dot"></span>'+esc(r.name||'（新角色）')+'</button>').join('');
   $('#rform').innerHTML='<div class="two"><label class="f"><span>名稱</span><input id="rfName" maxlength="20" value="'+esc(d.name)+'"></label><label class="f"><span>模型等級</span><select id="rfTier">'+Object.entries(TIERS).map(([k,v])=>'<option value="'+k+'"'+(d.tier===k?' selected':'')+'>Claude '+v+'</option>').join('')+'</select></label></div>'+
     '<div class="f"><span>代表色</span><div class="sw">'+COLORS.map(c=>'<button type="button" class="'+(d.color===c?'on':'')+'" data-col="'+c+'" style="--c:'+c+'" aria-label="顏色 '+c+'"></button>').join('')+'</div></div>'+
     '<label class="f"><span>別名 <small>對話紀錄裡的其他寫法，用頓號或逗號分隔；匯入對話時用來自動對應這個角色</small></span><input id="rfAliases" value="'+esc((d.aliases||[]).join('、'))+'"></label>'+
@@ -822,6 +839,31 @@ function drawRoles(){
 }
 function readDraft(){const d=S.draft;d.name=$('#rfName').value.trim();d.tier=$('#rfTier').value;d.aliases=uniq($('#rfAliases').value.split(/[、,，;；\n]/).map(x=>x.trim().slice(0,40)).filter(x=>x&&x!==d.name));FIELDS.forEach(([k])=>d[k]=$('#rf_'+k).value.trim())}
 function uniq(a){return[...new Set(a)]}
+const pkNames=x=>[x.name,...(x.aliases||[])].join('\n').toLowerCase();
+function pkMatch(key,names){const f=((S.pkf||{})[key]||'').trim().toLowerCase();return !f||names.includes(f)}
+function pkFilterInput(key,n){return n>6?'<input type="search" class="pkf" data-pkf="'+esc(key)+'" value="'+esc((S.pkf||{})[key]||'')+'" placeholder="篩選名字" aria-label="篩選名字或別名">':''}
+// items: roles; isOn(id) → checked; attr: the attribute the existing code reads (e.g. data-part); each: fire change per item
+function picker(key,items,isOn,attr,opt){
+  opt=opt||{};if(!items.length)return '<p class="pkempty">'+(opt.empty||'沒有可選的角色')+'</p>';
+  const n=items.filter(x=>isOn(x.id)).length;
+  return '<div class="pk" data-pkscope="'+esc(key)+'"'+(opt.each?' data-pkeach="1"':'')+'><div class="pkh"><span class="pkn">已選 '+n+' / '+items.length+'</span>'+pkFilterInput(key,items.length)+
+    '<span style="white-space:nowrap"><button type="button" class="lnk" data-pkset="1">全選</button><button type="button" class="lnk" data-pkset="0">全清除</button></span></div><div class="pkg">'+
+    items.map(x=>'<label style="--c:'+color(x.color)+'" data-pkname="'+esc(pkNames(x))+'"'+(pkMatch(key,pkNames(x))?'':' hidden')+'><input type="checkbox" '+attr+' value="'+esc(x.id)+'"'+(isOn(x.id)?' checked':'')+'><span class="dot"></span><span class="nm">'+esc(x.name)+'</span></label>').join('')+'</div></div>';
+}
+function pkCount(pk){if(!pk)return;const all=pk.querySelectorAll('.pkg input'),on=[...all].filter(x=>x.checked).length,el=pk.querySelector('.pkn');if(el)el.textContent='已選 '+on+' / '+all.length}
+function pkFilter(inp){
+  const key=inp.dataset.pkf,v=inp.value.trim().toLowerCase();S.pkf=S.pkf||{};S.pkf[key]=inp.value;
+  const scope=inp.closest('[data-pkscope]');if(!scope)return;
+  scope.querySelectorAll('[data-pkname]').forEach(el=>{el.hidden=!!v&&!el.dataset.pkname.includes(v)});
+}
+// select all / clear all act on what the filter shows; the existing change handlers then read every box
+function pkSet(btn){
+  const pk=btn.closest('.pk'),on=btn.dataset.pkset==='1';if(!pk)return;
+  const changed=[...pk.querySelectorAll('[data-pkname]:not([hidden]) input')].filter(x=>x.checked!==on);
+  changed.forEach(x=>x.checked=on);pkCount(pk);
+  const fire=x=>x.dispatchEvent(new Event('change',{bubbles:true}));
+  if(pk.dataset.pkeach)changed.forEach(fire);else if(changed[0])fire(changed[0]);
+}
 const SNAP_KEYS=['persona','skills','style','memory'];
 function snapshotRole(role,reason){
   if(!role)return;role.history=Array.isArray(role.history)?role.history:[];
@@ -859,15 +901,15 @@ function drawRoomForm(){
     '<div class="two"><label class="f"><span>你在場景中的稱呼 <small>角色會這樣叫你，預設「主持人」</small></span><input id="rmHostName" maxlength="20" value="'+esc(d.hostName)+'" placeholder="例如：應徵者、新同事"></label>'+
     '<label class="f"><span>你的身分 <small>所有參與者都看得到</small></span><input id="rmHostAs" maxlength="300" value="'+esc(d.hostAs)+'" placeholder="例如：應徵後端工程師的候選人"></label></div>'+
     '<details class="f"'+(d.ownerName||d.ownerAs?' open':'')+'><summary style="cursor:pointer">受試模式：出題者自己也在場 <small>受試者坐上面「你」的位置時，你用這個稱呼發言</small></summary><div class="two" style="margin-top:8px"><label class="f"><span>出題者的稱呼 <small>留空則為「'+esc(d.hostName&&d.hostName!=='主持人'?'主持人':'出題者')+'」</small></span><input id="rmOwnerName" maxlength="20" value="'+esc(d.ownerName)+'" placeholder="例如：部門主管"></label><label class="f"><span>出題者的身分 <small>填了，角色從一開始就知道他在場</small></span><input id="rmOwnerAs" maxlength="300" value="'+esc(d.ownerAs)+'" placeholder="例如：用人單位主管，最後決定錄取與否"></label></div></details>'+
-    (d.mode==='new'?'<div class="f"><span>誰參與</span>'+S.roles.map(x=>'<label class="chk" style="--c:'+color(x.color)+'"><input type="checkbox" data-part value="'+esc(x.id)+'"'+(d.roleIds.includes(x.id)?' checked':'')+'><span class="dot"></span>'+esc(x.name)+'</label>').join('')+'</div>':'')+
+    (d.mode==='new'?'<div class="f"><span>誰參與</span>'+picker('part',S.roles,id=>d.roleIds.includes(id),'data-part')+'</div>':'')+
     '<h3>資料</h3><p class="hint">履歷、職務需求、報表或規格圖等，可以只給部分角色看；你自己永遠看得到。每份文字最多送出 8000 字、最多 4 張圖。</p>'+
     d.docs.map((doc,i)=>'<div class="doc"><div class="row"><input data-di="'+i+'" data-dk="title" maxlength="60" value="'+esc(doc.title)+'" placeholder="標題，例如：履歷" aria-label="資料標題"><button class="btn" type="button" data-docdel="'+i+'">移除</button></div>'+
       '<textarea data-di="'+i+'" data-dk="text" placeholder="貼上內容" aria-label="資料內容">'+esc(doc.text)+'</textarea>'+
       (S.imgLimits?'<div class="dimgs">'+(doc.imgs||[]).map((id,k)=>{const v=S.imgs.get(id);if(!v)loadImg(id).then(()=>{if($('#dlgRoom').open){readRoomForm();drawRoomForm()}});return '<div>'+(v&&v.data?'<img src="'+esc(v.data)+'" alt="資料附圖 '+(k+1)+'">':'<span class="imgph" style="width:72px;height:72px">'+(v&&v.missing?'已遺失':'載入中')+'</span>')+'<button type="button" data-dimgdel="'+i+':'+k+'" aria-label="移除第 '+(k+1)+' 張圖">×</button></div>'}).join('')+((doc.imgs||[]).length<4?'<button class="btn" type="button" data-dimgadd="'+i+'">加入圖片</button>':'')+'</div>':'')+
-      '<div class="vis"><label><input type="checkbox" data-dall="'+i+'"'+(doc.all!==false?' checked':'')+'>所有角色都看得到</label>'+(doc.all!==false?'':parts.map(p=>'<label><input type="checkbox" data-dvis="'+i+'" value="'+esc(p.id)+'"'+((doc.vis||[]).includes(p.id)?' checked':'')+'>'+esc(p.name)+'</label>').join(''))+'</div></div>').join('')+
+      '<div class="vis"><label><input type="checkbox" data-dall="'+i+'"'+(doc.all!==false?' checked':'')+'>所有角色都看得到</label>'+(doc.all!==false?'':picker('vis'+i,parts,id=>(doc.vis||[]).includes(id),'data-dvis="'+i+'"',{empty:'先選參與者'}))+'</div></div>').join('')+
     '<div class="row" style="margin-bottom:8px"><button class="btn" type="button" id="docAdd">新增資料</button><button class="btn" type="button" id="docFile">從文字檔新增</button></div><p class="hint" id="rmCost"></p>'+
     '<h3>私下交代</h3><p class="hint">只有該角色看得到，例如他這次想確認什麼、對你的既有印象、不能說破的事。</p>'+
-    (parts.length?parts.map(p=>'<label class="f"><span><span class="dot" style="--c:'+color(p.color)+';display:inline-block;vertical-align:-1px;margin-right:6px"></span>'+esc(p.name)+'</span><textarea data-brief="'+esc(p.id)+'" style="min-height:60px">'+esc(d.briefs[p.id]||'')+'</textarea></label>').join(''):'<p class="hint">先勾選參與者。</p>')+
+    (parts.length?'<div data-pkscope="brief">'+pkFilterInput('brief',parts.length)+parts.map(p=>{const b=d.briefs[p.id]||'';return '<details class="brief" data-pkname="'+esc(pkNames(p))+'"'+(pkMatch('brief',pkNames(p))?'':' hidden')+(b.trim()||parts.length<=4?' open':'')+'><summary><span class="dot" style="--c:'+color(p.color)+'"></span>'+esc(p.name)+'<small>'+esc(b.trim()?b.trim().slice(0,40):'（未填）')+'</small></summary><textarea data-brief="'+esc(p.id)+'" aria-label="'+esc(p.name)+' 的私下交代">'+esc(b)+'</textarea></details>'}).join('')+'</div>':'<p class="hint">先勾選參與者。</p>')+
     '<h3>對話節奏</h3><label class="f"><span>自動續聊上限 <small>你每說一次話，角色之間最多來回幾輪</small></span><input id="rmMax" type="number" min="1" max="40" value="'+d.maxTurns+'" style="max-width:120px"></label>'+
     '<label class="f"><span>等對方打完字（秒） <small>使用者正在輸入，或最後一則送出未滿這個秒數時，角色先不開口</small></span><input id="rmQuiet" type="number" min="0" max="60" value="'+d.quietSec+'" style="max-width:120px"></label>'+
     '<p class="hint">用量的基本單位：每一輪會讓每位可以發言的角色各呼叫一次（上一位發言者除外），每次帶他自己的設定、場景和公開面板最近 40 則。下面的選項都是在這之上增加。</p>'+
@@ -949,7 +991,7 @@ function openEnd(r){
 }
 function drawEnd(){
   const m=S.memDraft;
-  $('#endBody').innerHTML='<p style="margin-top:0">每個角色會以第一人稱，從自己的角度記下這場會議的重點，寫進他的「記憶」。下次開會他就會帶著這段記憶。<br><button class="lnk" id="repFromEnd" style="padding-left:0">也可以請與會角色寫觀察報告</button></p>'+m.items.map((it,i)=>{const p=getRole(it.id);return '<div class="mem" style="--c:'+color(p.color)+'"><label class="chk"><input type="checkbox" data-mi="'+i+'"'+(it.on?' checked':'')+'><span class="dot"></span>'+esc(p.name)+'</label>'+(it.text||it.busy?'<textarea class="f" data-mt="'+i+'" style="width:100%;min-height:90px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 10px;font-size:16px;font-weight:400"'+(it.busy?' disabled':'')+'>'+esc(it.busy?'產生中…':it.text)+'</textarea>':'')+'</div>'}).join('');
+  $('#endBody').innerHTML='<p style="margin-top:0">每個角色會以第一人稱，從自己的角度記下這場會議的重點，寫進他的「記憶」。下次開會他就會帶著這段記憶。<br><button class="lnk" id="repFromEnd" style="padding-left:0">也可以請與會角色寫觀察報告</button></p>'+(m.items.length>4?'<p style="margin:0 0 6px"><button type="button" class="lnk" data-memall="1" style="padding-left:0">全選</button><button type="button" class="lnk" data-memall="0">全清除</button></p>':'')+m.items.map((it,i)=>{const p=getRole(it.id);return '<div class="mem" style="--c:'+color(p.color)+'"><label class="chk"><input type="checkbox" data-mi="'+i+'"'+(it.on?' checked':'')+'><span class="dot"></span>'+esc(p.name)+'</label>'+(it.text||it.busy?'<textarea class="f" data-mt="'+i+'" style="width:100%;min-height:90px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 10px;font-size:16px;font-weight:400"'+(it.busy?' disabled':'')+'>'+esc(it.busy?'產生中…':it.text)+'</textarea>':'')+'</div>'}).join('');
 }
 function memPrompt(r,p){
   return ['你是「'+p.name+'」。','人格與背景：'+(p.persona||'（未設定）'),'知識與技能：'+(p.skills||'（未設定）'),'既有記憶：'+(p.memory||'（無）'),...(((r.briefs||{})[p.id]||'').trim()?['這場會議中只有你知道的交代：'+r.briefs[p.id].trim()]:[]),'',
@@ -1020,7 +1062,7 @@ function drawRep(){
   if(p.step==='setup'){
     const parts=r.roleIds.map(getRole).filter(Boolean);
     body.innerHTML='<p style="margin-top:0">每位角色各寫一份，從自己的立場出發。每份都是一次獨立的 Claude 呼叫，只帶：他自己的設定與私下交代、他看得到的資料、他自己的內心想法、完整的公開對話；看不到其他角色的設定、交代與內心想法。</p>'+
-      '<div class="f"><span>誰來寫</span>'+(parts.map(x=>'<label class="chk" style="--c:'+color(x.color)+'"><input type="checkbox" data-rp value="'+esc(x.id)+'"'+(p.roles.includes(x.id)?' checked':'')+'><span class="dot"></span>'+esc(x.name)+'</label>').join('')||'<p class="hint">這個聊天室沒有參與者。</p>')+'</div>'+
+      '<div class="f"><span>誰來寫</span>'+picker('rp',parts,id=>p.roles.includes(id),'data-rp',{empty:'這個聊天室沒有參與者。'})+'</div>'+
       '<label class="f"><span>觀察對象</span><select id="repSubj">'+['host','all',...parts.map(x=>x.id)].map(s=>'<option value="'+esc(s)+'"'+(p.subject===s?' selected':'')+'>'+esc(subjLabel(r,s))+'</option>').join('')+'</select></label>'+
       '<label class="f"><span>特別想了解的事 <small>選填，例如：他被質疑時的反應、適不適合這個團隊</small></span><textarea id="repFocus">'+esc(p.focus)+'</textarea></label>'+
       (r.reports.length?'<h3>之前的報告</h3>'+r.reports.slice().reverse().map(x=>'<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0"><span>'+esc(x.name)+' → '+esc(x.subj)+'・'+esc(new Date(x.t).toLocaleString())+'</span><button class="lnk" data-oldrep="'+esc(x.id)+'">查看</button></div>').join(''):'');
@@ -1064,8 +1106,7 @@ function repMd(){
 /* ---------- role export ---------- */
 function openExp(){
   $('#expBody').innerHTML=S.roles.length?'<p style="margin-top:0">檔案可以在另一個帳戶的「角色庫 → 匯入 JSON」選取，或直接貼進「匯入對話」。對方已經有同一個人時，可以選擇把兩邊的設定整合，人設會越累積越完整。</p>'+
-    '<label class="chk"><input type="checkbox" id="expAll" checked>全選</label>'+
-    S.roles.map(x=>'<label class="chk" style="--c:'+color(x.color)+'"><input type="checkbox" data-xr value="'+esc(x.id)+'" checked><span class="dot"></span>'+esc(x.name)+'</label>').join('')+
+    picker('xr',S.roles,()=>true,'data-xr')+
     '<label class="chk" style="margin-top:8px"><input type="checkbox" id="expMem" checked>包含記憶 <small style="font-weight:400;color:var(--mute)">記憶裡有他參加過的會議內容</small></label>':'<p>角色庫是空的。</p>';
   $('#dlgExp').showModal();
 }
@@ -1415,6 +1456,7 @@ document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('#ro
 $('#docFileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!S.rd)return;S.rd.docs.push({id:nid(),title:f.name.replace(/\.[^.]+$/,'').slice(0,60),text:(await f.text()).slice(0,20000),all:true,vis:[]});drawRoomForm()});
 $('#cvFileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;S.conv.text=(await f.text()).slice(0,200000);drawConv()});
 document.addEventListener('input',e=>{if(e.target.id==='cvText')$('#cvLen').textContent=e.target.value.length+' 字'});
+document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.pkf!==undefined)pkFilter(e.target)});
 
 /* ---------- examinee mode: the owner's tab runs every role; the candidate only chats ----------
    candidate → owner : room presence {exam:{cid,run,say:{n,text}}} (anyone admitted may set presence)
@@ -1793,6 +1835,8 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button,[data-id],#topic');if(!t)return;
   if(t.matches('[data-close]')){t.closest('dialog').close();return}
   if(!S.booted&&BOOT_LOCK.has(t.id)){toast('還在讀取資料，請稍候');return}
+  if(t.dataset.pkset!==undefined){pkSet(t);return}
+  if(t.dataset.memall!==undefined){const on=t.dataset.memall==='1';document.querySelectorAll('[data-mi]').forEach(x=>{x.checked=on;S.memDraft.items[+x.dataset.mi].on=on});return}
   if(t.dataset.round){openAudit(t.dataset.round,t.dataset.role);return}
   if(t.dataset.unpend!==undefined){S.pend.splice(+t.dataset.unpend,1);renderPend();return}
   if(t.dataset.au){S.audit.idx=+t.dataset.au;drawAudit();return}
@@ -1871,7 +1915,8 @@ document.addEventListener('change',e=>{
   if(t.id==='rmTpl'){if(t.value)applyTpl(t.value)}
   if(t.dataset.part!==undefined||t.dataset.dall!==undefined){readRoomForm();drawRoomForm()}
   if(t.dataset.dvis!==undefined){readRoomForm();costHint()}
-  if(t.dataset.thshow){const r=room();if(r){const h=new Set(r.thoughtHide||[]);if(t.checked)h.delete(t.dataset.thshow);else h.add(t.dataset.thshow);r.thoughtHide=[...h];saveRoom(r);renderChat()}}
+  if(t.dataset.thshow!==undefined){const r=room(),id=t.value;if(r&&id){const h=new Set(r.thoughtHide||[]);if(t.checked)h.delete(id);else h.add(id);r.thoughtHide=[...h];saveRoom(r);renderChat()}}
+  if(t.closest&&t.closest('.pk'))pkCount(t.closest('.pk'));
   if(t.id==='expAll')document.querySelectorAll('[data-xr]').forEach(b=>b.checked=t.checked);
 });
 $('#form').addEventListener('submit',e=>{e.preventDefault();send()});
