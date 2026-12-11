@@ -5,7 +5,10 @@
 //   - the observer reads only the private material of the role he represents, never other roles';
 //   - a whisper reaches only the represented role's prompt and is never readable by the candidate;
 //   - a second device whose log loads slowly can still send, and nothing it sends is dropped (beta.9);
-//   - a document the owner takes away from the observer's role mid-session is removed from the observer's view (beta.9).
+//   - a document the owner takes away from the observer's role mid-session is removed from the observer's view (beta.9);
+//   - the owner can speak from his own seat, as narration, or in a role's name (beta.10);
+//   - only one of the owner's tabs hosts, so a candidate message is answered once (beta.10);
+//   - several sessions can run at once, and a message in one does not pull the owner's view away from another (beta.10).
 const {load, checker, sleep} = require('../../../tests/lib/harness');
 const {createBackend} = require('../../../tests/lib/platform');
 const deploy = require('../../../deploy.json');
@@ -19,9 +22,10 @@ module.exports = async html => {
 
   const owner = load(html, {backend, who: {uid: 'u_owner', level: 'owner'}, sample: async input => {
     const name = (input.match(/名字：(.+)/) || [])[1] || '?';
-    return JSON.stringify({addressedTo: '大家', finished: true, thought: 'SECRET-THOUGHT-' + name, yieldTo: '', urgency: 5, messages: [name + ' 的公開回應']});
+    return JSON.stringify({addressedTo: '大家', finished: true, thought: 'SECRET-THOUGHT-' + name, yieldTo: '', urgency: 5, messages: [name + ' 的公開回應'], expectReply: '應徵者'});
   }});
   const O = owner.$, od = owner.d;
+  const idle = () => /等[^…]*發言/.test(O('#stat').textContent) && !O('#stat').textContent.includes('對話進行中');
   await owner.waitFor(() => O('#store').textContent.includes('已同步'));
   await sleep(300);
   owner.click(O('#demo'));
@@ -77,7 +81,7 @@ module.exports = async html => {
 
   C('#xinp').value = '大家好，我叫王小明，應徵後端工程師';
   cand.submit(C('#xform'));
-  await owner.waitFor(() => owner.calls.length > 0 && O('#stat').textContent.includes('等主持人發言'), 30000);
+  await owner.waitFor(() => owner.calls.length > 0 && idle(), 30000);
   await cand.waitFor(() => cand.d.querySelectorAll('#xchat .msg:not(.me)').length > 0, 5000);
 
   // a whisper from the observer to 阿哲, then a second message so 阿哲 is asked again
@@ -89,7 +93,7 @@ module.exports = async html => {
   const before = owner.calls.length;
   C('#xinp').value = '我有做過壓力測試';
   cand.submit(C('#xform'));
-  await owner.waitFor(() => owner.calls.length > before && O('#stat').textContent.includes('等主持人發言'), 30000);
+  await owner.waitFor(() => owner.calls.length > before && idle(), 30000);
   await cand.waitFor(() => cand.d.querySelectorAll('#xchat .msg.me').length >= 2, 5000);
   await sleep(500);
 
@@ -98,9 +102,27 @@ module.exports = async html => {
   c.check('角色在出題者端被呼叫，受試者的話以場景稱呼送出', rolePrompts.some(p => p.includes('[應徵者] 大家好，我叫王小明')));
   c.check('受試者與觀察員端從未呼叫 Claude', cand.calls.length === 0 && obs.calls.length === 0);
   c.check('受試者看到角色的公開回應', cand.d.querySelector('#xchat').textContent.includes('的公開回應'));
-  c.check('出題者端的受試聊天室關閉輸入框並顯示受試者', O('#inp').disabled && O('#side').textContent.includes('王小明'));
+  c.check('出題者端的受試聊天室可以用自己的稱呼發言並顯示受試者', !O('#inp').disabled && O('#speakAs').value === 'owner' && O('#side').textContent.includes('王小明'));
   c.check('耳語進了阿哲的下一次提示', of('阿哲').some(p => p.includes('SECRET-WHISPER')));
   c.check('耳語沒有進其他角色的提示', !rolePrompts.filter(p => !p.includes('名字：阿哲')).some(p => p.includes('SECRET-WHISPER')));
+  // the owner speaks in the candidate's room: from his own seat, as narration, and in a role's name
+  const sendAs = async (mode, text) => { O('#speakAs').value = mode; owner.change(O('#speakAs')); O('#inp').value = text; owner.submit(O('#form')); await sleep(100); await owner.waitFor(idle, 30000) };
+  let n0 = owner.calls.length;
+  await sendAs('owner', '我是今天另一位面試官');
+  await cand.waitFor(() => C('#xchat').textContent.includes('我是今天另一位面試官'), 5000);
+  c.check('出題者以自己的稱呼發言，受試者看到的是另一位參與者', [...cand.d.querySelectorAll('#xchat .msg:not(.me)')].some(x => x.textContent.includes('我是今天另一位面試官') && x.textContent.includes('主持人')));
+  c.check('角色看到出題者的發言，也知道他是真人', owner.calls.slice(n0).some(x => x.input.includes('[主持人] 我是今天另一位面試官') && x.input.includes('主持人（真人）')));
+  n0 = owner.calls.length;
+  await sendAs('narr', '（十分鐘後，會議室的電話響了）');
+  await cand.waitFor(() => C('#xchat').textContent.includes('會議室的電話響了'), 5000);
+  c.check('旁白公開給受試者，角色看到的是旁白', C('#xchat').textContent.includes('會議室的電話響了') && owner.calls.slice(n0).some(x => x.input.includes('[旁白] （十分鐘後')));
+  n0 = owner.calls.length;
+  await sendAs('role:' + zhe, '這題我想換個問法');
+  await cand.waitFor(() => C('#xchat').textContent.includes('這題我想換個問法'), 5000);
+  const zheMsg = [...cand.d.querySelectorAll('#xchat .msg')].find(x => x.textContent.includes('這題我想換個問法'));
+  c.check('代替角色發言：受試者看到是那個角色說的，看不出有人代打', !!zheMsg && zheMsg.textContent.includes('阿哲') && !visible(cand.d.body).includes('代為'));
+  c.check('代替角色發言：出題者畫面標示是代為發言', [...od.querySelectorAll('#chat .msg')].some(x => x.textContent.includes('這題我想換個問法') && x.textContent.includes('你代為發言')));
+  c.check('代替角色發言：其他角色看到的是阿哲說的', owner.calls.slice(n0).some(x => !x.input.includes('名字：阿哲') && x.input.includes('[阿哲] 這題我想換個問法')));
   c.check('私有內容確實送進了角色的提示', of('美玲').some(p => p.includes('SECRET-DOC')) && of('美玲').some(p => p.includes('SECRET-BRIEF-MEI')) && of('阿哲').some(p => p.includes('SECRET-BRIEF-ZHE')));
 
   // every SECRET-* token readable by an account must be one that account is allowed to see
@@ -141,8 +163,8 @@ module.exports = async html => {
   c.check('紀錄還沒載入時，新裝置在逾時放行後可以送出', !dev2.$('#xsend').disabled && !dev2.d.querySelector('#xchat .msg'));
   dev2.$('#xinp').value = '第二台裝置的訊息';
   dev2.submit(dev2.$('#xform'));
-  await owner.waitFor(() => [...od.querySelectorAll('#chat .msg.me')].some(x => x.textContent.includes('第二台裝置的訊息')), 8000);
-  c.check('新裝置在紀錄載入前送出的訊息沒有被出題者丟掉', [...od.querySelectorAll('#chat .msg.me')].some(x => x.textContent.includes('第二台裝置的訊息')));
+  await owner.waitFor(() => [...od.querySelectorAll('#chat .msg')].some(x => x.textContent.includes('第二台裝置的訊息')), 8000);
+  c.check('新裝置在紀錄載入前送出的訊息沒有被出題者丟掉', [...od.querySelectorAll('#chat .msg')].some(x => x.textContent.includes('第二台裝置的訊息')));
   await dev2.waitFor(() => dev2.$('#xchat').textContent.includes('第二台裝置的訊息') && !dev2.$('#xchat').textContent.includes('送出中'), 12000);
   c.check('紀錄載入後，新裝置的訊息顯示為已送出', !dev2.$('#xchat').textContent.includes('送出中') && dev2.d.querySelectorAll('#xchat .msg.me').length >= 3);
   // the same for a second device of the observer: its whisper counter restarts at 1 too
@@ -153,14 +175,25 @@ module.exports = async html => {
   await owner.waitFor(() => [...od.querySelectorAll('.sys')].some(x => x.textContent.includes('第二台裝置的耳語')), 8000);
   c.check('觀察員新裝置的耳語沒有被丟掉', [...od.querySelectorAll('.sys')].some(x => x.textContent.includes('第二台裝置的耳語')));
   c.check('新裝置的耳語沒有蓋掉先前的耳語紀錄', Object.values(Object.fromEntries(backend.readableBy({uid: 'u_obs', level: 'view'}))).filter(v => v && v.type === 'whisper').length >= 2);
+  c.check('代替角色發言：阿哲之後把這句當成自己說過的話', owner.calls.some(x => x.input.includes('名字：阿哲') && x.input.includes('[阿哲（你）] 這題我想換個問法')));
   backend.snapDelay = null;
-  await owner.waitFor(() => O('#stat').textContent.includes('等主持人發言'), 30000);
+  await owner.waitFor(() => idle(), 30000);
   // presence is no authority: another account claiming the candidate's id in its presence must not speak for him
   const spoof = backend.roomFor({uid: 'u_c2', level: 'view'});
   await spoof.presence({exam: {cid: 'u_cand', run: backend.docs.get('sessions/u_cand').run, say: [{n: 99, k: 'spoofkey1', text: '冒名的訊息'}]}});
   await sleep(600);
-  c.check('冒用受試者 ID 的訊息被忽略', ![...od.querySelectorAll('#chat .msg.me')].some(x => x.textContent.includes('冒名的訊息')));
+  c.check('冒用受試者 ID 的訊息被忽略', ![...od.querySelectorAll('#chat .msg')].some(x => x.textContent.includes('冒名的訊息')));
   await spoof.presence({exam: null});
+
+  // a second owner tab: only one tab may host, or every candidate message would be answered twice
+  const owner2 = load(html, {backend, who: {uid: 'u_owner', level: 'owner'}, sample: async () => JSON.stringify({urgency: 9, messages: ['第二個分頁的角色'], expectReply: '應徵者'})});
+  await owner2.waitFor(() => owner2.$('#xbar') && owner2.$('#xbar').textContent.includes('另一個分頁正在主持'), 9000);
+  c.check('第二個出題者分頁知道另一個分頁正在主持', owner2.$('#xbar').textContent.includes('另一個分頁正在主持'));
+  const n1 = owner.calls.length;
+  C('#xinp').value = '兩個分頁時的發言'; cand.submit(C('#xform'));
+  await owner.waitFor(() => owner.calls.length > n1 && idle(), 30000);
+  await sleep(800);
+  c.check('兩個出題者分頁時，受試者的訊息只被處理一次', owner2.calls.length === 0 && [...od.querySelectorAll('#chat .msg')].filter(x => x.textContent.includes('兩個分頁時的發言')).length === 1 && !C('#xchat').textContent.includes('第二個分頁的角色'));
 
   const c2 = load(html, {backend, who: {uid: 'u_c2', level: 'view'}, sample: async () => '{}'});
   await c2.waitFor(() => c2.d.body.classList.contains('exam'));
@@ -168,13 +201,40 @@ module.exports = async html => {
   c.check('進行中時第二位受邀者停在大廳', c2.$('#xsend').disabled && c2.$('#xh').textContent.includes('大廳'));
   c.check('受試者無法寫入共享資料', await backend.dbFor({uid: 'u_cand', level: 'view'}).doc('exam/current').set({open: false}).then(() => false, () => true));
 
+  // raise the limit to two sessions and start the second candidate while the first is still on
+  owner.click([...od.querySelectorAll('#xbar [data-goroom]')].find(b => b.textContent.includes('範本')));
+  O('#maxLive').value = '2'; owner.change(O('#maxLive'));
+  await owner.waitFor(() => od.querySelector('[data-asgn="cand"][data-cid="u_c2"]:not([disabled])'), 5000);
+  owner.click(od.querySelector('[data-asgn="cand"][data-cid="u_c2"]'));
+  await c2.waitFor(() => !c2.$('#xsend').disabled, 8000);
+  c.check('上限調成 2 之後，第二位受試者可以同時開始', !c2.$('#xsend').disabled && O('#xbar').textContent.includes('進行中 2/2'));
+  const k0 = cand.d.querySelectorAll('#xchat .msg:not(.me)').length;
+  C('#xinp').value = '我在第一場繼續說'; cand.submit(C('#xform'));
+  await cand.waitFor(() => cand.d.querySelectorAll('#xchat .msg:not(.me)').length > k0, 30000);
+  c.check('別的場次有人發言時，出題者的畫面不會被切走', O('#side').textContent.includes('受試者：第二位'));
+  c.check('別的場次的角色照樣回應', cand.d.querySelectorAll('#xchat .msg:not(.me)').length > k0);
+  c.check('狀態列標示別的場次有新訊息', !!O('#xbar .ub'));
+  c2.$('#xinp').value = '我是第二位'; c2.submit(c2.$('#xform'));
+  await c2.waitFor(() => c2.d.querySelectorAll('#xchat .msg:not(.me)').length > 0, 30000);
+  c.check('兩場同時進行，第二場的角色也會回應', c2.d.querySelectorAll('#xchat .msg:not(.me)').length > 0);
+  await owner.waitFor(idle, 30000);
+
+  owner.click([...od.querySelectorAll('#xbar [data-goroom]')].find(b => b.textContent.includes('王小明')));
+  c.check('從狀態列切回第一場，新訊息標記消失', O('#side').textContent.includes('受試者：王小明') && !O('#xbar .ub'));
   owner.click(O('#endBtn'));
   await sleep(20);
   O('#dlgAsk').close('yes');
   await cand.waitFor(() => C('#xh').textContent.includes('已結束'), 5000);
+  c.check('結束第一場後受試者看到已結束、不能再送出', C('#xh').textContent.includes('已結束') && C('#xsend').disabled && C('#xinp').disabled);
+  c.check('結束第一場不影響第二場', !c2.$('#xsend').disabled);
+  // the observer followed the newest session that has his role; end that one too
+  owner.click([...od.querySelectorAll('#xbar [data-goroom]')].find(b => b.textContent.includes('第二位')));
+  owner.click(O('#endBtn'));
+  await sleep(20);
+  O('#dlgAsk').close('yes');
   await obs.waitFor(() => B('#xh').textContent.includes('已結束'), 5000);
-  c.check('散會後受試者與觀察員都看到已結束', C('#xh').textContent.includes('已結束') && B('#xh').textContent.includes('已結束'));
-  c.check('散會後受試者不能再送出', C('#xsend').disabled && C('#xinp').disabled);
-  c.check('沒有執行期錯誤', ![owner, cand, obs, c2, dev2, obs2].some(t => t.errors.length), [owner, cand, obs, c2, dev2, obs2].flatMap(t => t.errors));
+  c.check('觀察員跟著最新一場，那一場結束後看到已結束', B('#xh').textContent.includes('已結束') && c2.$('#xsend').disabled);
+  const all = [owner, owner2, cand, obs, c2, dev2, obs2];
+  c.check('沒有執行期錯誤', !all.some(t => t.errors.length), all.flatMap(t => t.errors));
   return c.done();
 };

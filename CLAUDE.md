@@ -56,4 +56,4 @@ docs/deploy-log.md         每一次發布的紀錄（成品版本 ↔ git tag/c
 
 ## 已知待辦
 
-見各 app 的 CHANGELOG「已知問題」。目前最優先的是 multi-role 的開機競態與 schemaVersion。
+見各 app 的 CHANGELOG「已知問題」。multi-role 的開機競態與 schemaVersion 已在分支 multi-role/examinee-mode（beta.9）修正，正式版要等合併。
