@@ -22,6 +22,7 @@
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797026689-0d54 | 分支 multi-role/examinee-mode (ca564df) | 1.1.0-beta.9（盤點修正：受試訊息與耳語去重、觀察員資料同步、開機競態、身分檢查、schemaVersion），能力宣告不變；發布前檢查線上版本 31a1 與紀錄一致 |
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797029661-f89c | 分支 multi-role/examinee-mode (20fddbb) | 1.1.0-beta.10（出題者發言、各聊天室獨立對話狀態與受試狀態列、同時多場、單一主持分頁、對話節奏與 OS 精簡），能力宣告不變；發布前檢查線上版本 0d54 與紀錄一致 |
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797030371-c30d | 分支 multi-role/examinee-mode (6f2be5d) | 1.1.0-beta.11（拿掉面試範本的舉例提示，角色從場景自行推想處境），能力宣告不變；發布前檢查線上版本 f89c 與紀錄一致 |
+| 2026-12-12 | multi-role | 受試模式測試版 | 1797031383-a014 | 分支 multi-role/examinee-mode (eeb3472) | 1.1.0-beta.12（擁有者限定的自我測試模式、開放／關閉受試立即存檔），能力宣告不變；發布前檢查線上版本 c30d 與紀錄一致 |
 
 git 欄位寫 tag 和 commit；tag 由使用者在本機執行 `scripts/push-tags.sh` 推上 GitHub，commit 才是最終依據。
 
