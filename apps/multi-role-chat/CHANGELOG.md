@@ -2,7 +2,7 @@
 
 成品：[多角色模擬](https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9)　版本號規則見根目錄 CLAUDE.md。
 
-## 未發布：v1.1.0-beta.10（分支 multi-role/examinee-mode，受試模式測試版成品）
+## 未發布：v1.1.0-beta.10（分支 multi-role/examinee-mode，受試模式測試版成品 f89c）
 能力宣告不變。
 
 出題者發言
