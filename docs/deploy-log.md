@@ -19,6 +19,7 @@
 | 2026-12-11 07:45 | multi-role | 受試模式測試版 | 1796946337-841c | 同上 | 宣告能力：db 規則（exam、sessions、sessions/{self}）、user(profile)、room、sample(images)、downloads、ui(all) |
 | 2026-12-11 17:43 | multi-role | 受試模式測試版 | 1796982222-94d8 | 分支 multi-role/examinee-mode (69e4682) | 1.1.0-beta.4（使用者在 repo 外開發的 beta.2–beta.4），能力宣告不變 |
 | 2026-12-11 | multi-role | 受試模式測試版 | 1797010277-31a1 | 分支 multi-role/examinee-mode (1ae9e2a) | 1.1.0-beta.8（beta.5–beta.8 在 repo 外開發），能力宣告不變；另把使用者提供的 14 個角色匯入擁有者的私有角色庫（db 路徑 data/users/<擁有者>/lists/roles，不在 HTML 裡） |
+| 2026-12-12 | multi-role | 受試模式測試版 | 1797026689-0d54 | 分支 multi-role/examinee-mode (ca564df) | 1.1.0-beta.9（盤點修正：受試訊息與耳語去重、觀察員資料同步、開機競態、身分檢查、schemaVersion），能力宣告不變；發布前檢查線上版本 31a1 與紀錄一致 |
 
 git 欄位寫 tag 和 commit；tag 由使用者在本機執行 `scripts/push-tags.sh` 推上 GitHub，commit 才是最終依據。
 
