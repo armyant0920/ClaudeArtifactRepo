@@ -2,7 +2,7 @@
 
 成品：[多角色模擬](https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9)　版本號規則見根目錄 CLAUDE.md。
 
-## 未發布：v1.1.0-beta.14（分支 multi-role/examinee-mode，受試模式測試版成品）
+## 未發布：v1.1.0-beta.14（分支 multi-role/examinee-mode，受試模式測試版成品 2dc2）
 依使用者的自我測試紀錄修正。
 - 修正（beta.10 起）：開放受試時頂端多一條受試狀態列，聊天室標題列和對話區錯位重疊。
 - 修正：角色提示裡「發言次數」是逐則計算，一次連發三則就算三次，角色因此以為自己「已經講三次了」而一直讓話。改成計算開口幾次，連發的算一次。
