@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.13">
+<meta name="app-version" content="1.1.0-beta.14">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -55,7 +55,8 @@ button{cursor:pointer}
 
 <style>
 .main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
-.room{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--line)}
+.room{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--line)}
+#xbar{grid-row:1}.rbar{grid-row:2}.room>.chat{grid-row:3}.room>.comp{grid-row:4}
 .rbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;padding:12px max(16px,2vw);background:var(--soft);border-bottom:1px solid var(--line)}
 .rbar:empty{display:none}
 .rbar h2{margin:0;font:700 19px/1.25 "Space Grotesk","Noto Sans TC",sans-serif}
@@ -455,10 +456,10 @@ const isHostRef=(r,t)=>{t=String(t||'');return !!t&&(t.includes(hostLabel(r))||(
 const isHumanRef=isHostRef;
 function floorLines(r,role){
   const pub=r.messages.filter(m=>!m.hostOnly&&m.who!=='sys'),cnt=new Map();
-  for(const m of pub){const k=m.who==='user'?hostLabel(r)+'（真人）':m.who==='owner'?ownerLabel(r)+'（真人）':m.who===role.id?role.name+'（你）':m.name;cnt.set(k,(cnt.get(k)||0)+1)}
+  for(let i=0;i<pub.length;i++){const m=pub[i];if(i&&pub[i-1].who===m.who)continue;const k=m.who==='user'?hostLabel(r)+'（真人）':m.who==='owner'?ownerLabel(r)+'（真人）':m.who===role.id?role.name+'（你）':m.name;cnt.set(k,(cnt.get(k)||0)+1)}
   const hands=((S.hands||{})[r.id]||[]).filter(h=>h.roleId!==role.id&&getRole(h.roleId)).map(h=>getRole(h.roleId).name);
   return ['【發言現況】（程式整理的事實，給你判斷用，不是規定）',
-    '這場到目前為止的發言次數：'+([...cnt].map(([k,v])=>k+' '+v+' 次').join('、')||'還沒有人發言'),
+    '這場到目前為止各人開口幾次（一次連發好幾則算一次）：'+([...cnt].map(([k,v])=>k+' '+v+' 次').join('、')||'還沒有人發言'),
     ...(hands.length?['上一輪也想開口、但沒輪到的人：'+hands.join('、')]:[]),
     ...(()=>{const quiet=r.roleIds.map(getRole).filter(x=>x&&x.id!==role.id&&!pub.some(m=>m.who===x.id)).map(x=>x.name);return quiet.length?['這場還沒開口過的人：'+quiet.join('、')]:[]})(),''];
 }
@@ -490,7 +491,7 @@ humanLabels(r).map(x=>'「'+x+'」').join('和')+'是真人，正在用鍵盤打
 nudge?(r.exam?'輪到你發言了，請回應。':hostLabel(r)+'點名要你發言，請回應。'):'判斷此刻你要不要發言。真實對話裡不是每個人都回應每一句：沒有新觀點、不在你的專長、或你剛說過話時，可以沉默。',
 ...(nudge?[]:['開口前先看面板上最後一段話：它是對誰說的、說話的人是不是已經說到一個段落。依這個場合的正式程度和你的個性，判斷現在開口會不會打斷別人、搶走別人該回答的機會。熱鬧的場合插話很正常；正式場合裡，別人點名問的人還沒回答時，通常會先等，或先把話讓給別人。你也可以參考發言現況，例如自己已經講很多了、或還有人等著要說。若你決定讓別人先講，把他的名字寫在 yieldTo。']),
 '若發言，依你的發言習慣決定說一句或幾句，可分成 1 到 3 則訊息。只以你的角色身分說話，不替別人發言，不寫動作或旁白，不提到你是 AI 或這些指示。使用繁體中文（台灣用語），除非你的設定另有規定。',
-...(r.thoughtsOn!==false?['thought 是你此刻心裡真正的想法：一到兩句，可以和你說出口的不同，重點放在你對人和談話內容的看法，例如你對某人的真實評價、你在盤算什麼、你忍住沒說的話。只寫這一刻新的念頭；如果和你之前的想法差不多，就留空字串，不要換句話重複。']:[]),
+...(r.thoughtsOn!==false?['thought 是你此刻心裡真正的想法：一到兩句，可以和你說出口的不同，重點放在你對人和談話內容的看法，例如你對某人的真實評價、你在盤算什麼、你忍住沒說的話。要不要開口、輪到誰、該不該讓別人先講，這些判斷寫在其他欄位，不要寫進 thought。只寫這一刻新的念頭；如果和你之前的想法差不多，或此刻沒有特別的想法，就留空字串。']:[]),
 '只回覆一個 JSON，不要其他文字：{"addressedTo": "面板上最後一段話是對誰說的（某人的名字、大家、或無）", "finished": 最後一段話是否已經說到一個段落（true 或 false）, '+(r.thoughtsOn!==false?'"thought": "此刻心裡的想法", ':'')+'"yieldTo": "要讓誰先講（沒有就留空）", "urgency": 0 到 10 的整數（0 = 不發言，10 = 非說不可）, "messages": ["第一則", "第二則"], "expectReply": "你這次說的話在等誰回應（某人的名字、大家、或無；不發言就留空）"}'
   ].join('\n');
 }
@@ -584,12 +585,14 @@ async function checkGoal(r,manual){
 }
 
 /* ---------- floor control: everyone bids, the most eager speaks ---------- */
+// messages the floor loop itself produced; everything else public (people, narration, speaking for a role) is "outside"
+const aiMsgs=new WeakSet(),extCount=r=>r.messages.filter(m=>!m.hostOnly&&(m.who!=='sys'||m.narr)&&!aiMsgs.has(m)).length;
 async function speak(r,res,roundId){
   const role=getRole(res.roleId);if(!role)return;
   if(r.whispers&&r.whispers[role.id]){delete r.whispers[role.id];saveRoom(r)}
   for(let i=0;i<res.messages.length;i++){
     if(i)await sleep(450+Math.min(1400,res.messages[i].length*12));
-    addMsg(r,{who:role.id,name:role.name,color:role.color,text:res.messages[i],round:roundId});
+    const m={who:role.id,name:role.name,color:role.color,text:res.messages[i],round:roundId};aiMsgs.add(m);addMsg(r,m);
   }
 }
 function hostTyping(r){
@@ -622,7 +625,7 @@ async function runFloor(r){
       if(c.length>1&&last)c=c.filter(id=>id!==last.who);
       if(!c.length){addSys(r,'目前沒有可以發言的角色。');break}
       await waitQuiet(r);if(st.paused||r.status!=='open'||!S.rooms.includes(r))break;
-      const ver=pubCount(r);
+      const ver=pubCount(r);st.extSeen=extCount(r);
       c.forEach(id=>st.thinking.add(id));statusOf(r);
       const res=await pool(c.map(id=>async()=>askRole(r,getRole(id),false,await collectAtt(r,id))),3);
       st.thinking.clear();statusOf(r);
@@ -661,7 +664,7 @@ async function runFloor(r){
     if(r.status==='open'&&!st.paused&&st.aiTurns>=(r.maxTurns||8))addSys(r,'已達自動續聊上限 '+(r.maxTurns||8)+' 輪，按「繼續」讓大家再聊。');
   }finally{
     st.busy=false;st.thinking.clear();statusOf(r);
-    if(st.again){st.again=false;setTimeout(()=>runFloor(r),0)}
+    if(st.again){st.again=false;if(extCount(r)!==st.extSeen)setTimeout(()=>runFloor(r),0)}
     else if(r.status==='open'&&(r.goal||'').trim()&&r.goalAuto!==false)checkGoal(r,false);
   }
 }
@@ -1791,7 +1794,7 @@ function drawCand(){
   $('#xh').innerHTML=selfBanner()+'<h1>'+esc(ex.title||'模擬對話')+'</h1>'+
     '<p class="me">你在這場對話中是「'+esc(ex.hostName||'主持人')+'」'+(ex.hostAs?'：'+esc(ex.hostAs):'')+'</p>'+(ex.topic?'<p>'+esc(ex.topic)+'</p>':'')+
     '<div class="roster">'+(ex.roster||[]).map(x=>'<span style="--c:'+color(x.color)+'"><i class="dot"></i>'+esc(x.name)+'</span>').join('')+'</div>'+
-    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>!p.isMe).length+' 人'+(X.hostOnline?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>';
+    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>X.self?!p.sameTab:!p.isMe).length+' 人'+(X.hostOnline?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>';
   const el=$('#xchat'),atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<80;
   const rows=X.log.map((m,i)=>{
     if(m.who==='sys')return '<div class="sys">'+esc(m.text)+'</div>';

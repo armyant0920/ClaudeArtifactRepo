@@ -13,6 +13,7 @@ module.exports = async html => {
   const t = load(html, {sample: async input => {
     const name = (input.match(/名字：(.+)/) || [])[1] || '?';
     if (mode === 'askHuman') return JSON.stringify({addressedTo: '大家', finished: true, thought: '我想知道主持人這個方案的壓測數據到底有沒有', urgency: 5, messages: [name + '：數據呢？'], expectReply: '主持人'});
+    if (mode === 'two') return JSON.stringify({addressedTo: '大家', finished: true, thought: '', urgency: 5, messages: [name + '：第一則', name + '：第二則'], expectReply: '主持人'});
     if (mode === 'chain') return JSON.stringify({addressedTo: '大家', finished: true, thought: '', urgency: 5, messages: [name + '：我補充一點'], expectReply: '大家'});
     // 'pile': everyone judges the last message was a finished question to the person, and would still like to add one
     return JSON.stringify({addressedTo: '主持人', finished: true, thought: '', urgency: 7, messages: [name + '：我也想問'], expectReply: '主持人'});
@@ -35,6 +36,26 @@ module.exports = async html => {
   $('#inp').value = '數據還在跑'; t.submit($('#form'));
   await sleep(100); await t.waitFor(() => idle());
   c.check('和之前太像的內心想法不會再記一次', d.querySelectorAll('#chat .th').length === th1, {before: th1, after: d.querySelectorAll('#chat .th').length});
+
+  // several messages in a row from one speaker are one turn in the "how often has each spoken" facts
+  mode = 'two';
+  $('#inp').value = '請一位說說看'; t.submit($('#form'));
+  await sleep(100); await t.waitFor(() => idle());
+  const twoBy = [...d.querySelectorAll('#chat .msg:not(.me)')].at(-1).querySelector('b').textContent;
+  mode = 'askHuman';
+  const nTwo = calls.length;
+  $('#inp').value = '好'; t.submit($('#form'));
+  await sleep(100); await t.waitFor(() => idle());
+  const facts = (calls.slice(nTwo).find(x => !x.input.includes('名字：' + twoBy)) || {input: ''}).input;
+  const line = (facts.match(/各人開口幾次[^\n]*/) || [''])[0];
+  c.check('一次連發好幾則只算開口一次', line.includes(twoBy + ' ') && !new RegExp(twoBy + ' [2-9] 次').test(line), line);
+
+  // three quick messages while the roles are thinking: one round with all three, no extra round afterwards
+  const r0 = roleMsgs();
+  for (const m of ['我先說', '還有', '最後一點']) { $('#inp').value = m; t.submit($('#form')) }
+  await sleep(150); await t.waitFor(() => idle());
+  await sleep(500);
+  c.check('連發三句時，角色只回應一次，不會多跑一輪', roleMsgs() === r0 + 1, {before: r0, after: roleMsgs()});
 
   // a role's question to the person is on the table: the next round nobody piles on
   mode = 'chain';
