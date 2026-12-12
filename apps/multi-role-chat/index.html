@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.22">
+<meta name="app-version" content="1.1.0-beta.23">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -1558,8 +1558,13 @@ document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.datase
                        only that candidate and the owner read). Exam offer: db exam/current (everyone reads).
    Private material (role settings, briefs, documents, thoughts, goal, reports) never leaves the owner's
    private storage, so nothing private ever reaches the candidate's browser. */
-const H={tpl:null,unsub:null,names:{},waiting:{},seen:{},err:null,lobby:{},peerCid:{},unv:{}};
-const X={on:false,exam:null,cid:null,session:null,log:[],logReady:false,pending:null,queue:[],n:0,hostOnline:false,room:null,unLog:null,priv:[],unPriv:null,wq:[],wn:0,key:''};
+const H={tpl:null,unsub:null,names:{},waiting:{},seen:{},err:null,lobby:{},peerCid:{},unv:{},dbp:{}};
+/* Every candidate connection the owner knows of: room peers, plus candidates whose inbox doc changed recently. A db peer's
+   id is the doc id, which only that account can write, so it is as vouched for as the room's 'by'. */
+const DB_FRESH=75000;
+function dbPeers(){const now=Date.now();return Object.values(H.dbp).filter(p=>now-p.seenAt<DB_FRESH)}
+function allPeers(){return [...(S.roomNs?S.roomNs.peers():[]),...dbPeers()]}
+const X={on:false,exam:null,cid:null,session:null,log:[],logReady:false,pending:null,queue:[],n:0,roomHost:false,hbSeen:0,sig:{},room:null,unLog:null,priv:[],unPriv:null,wq:[],wn:0,key:''};
 function startClock(r){if(r.limitMin&&!r.startedAt){r.startedAt=Date.now();r.timeUp=false;addSys(r,'開始計時：這場討論限時 '+r.limitMin+' 分鐘',null,true);examSession(r,{startedAt:r.startedAt})}}
 function examPath(r){return 'sessions/'+r.exam.cid+'/runs/'+r.exam.run+'/log'}
 function pubBody(m){
@@ -1652,7 +1657,7 @@ function handleWhispers(r,cid,ob){
   if(changed)saveRoom(r);
 }
 function candHostDiag(r){
-  const ps=S.roomNs?S.roomNs.peers().filter(p=>!p.sameTab&&H.peerCid[p.peer]===r.exam.cid):[];
+  const ps=allPeers().filter(p=>!p.sameTab&&H.peerCid[p.peer]===r.exam.cid);
   if(!ps.length)return '<p style="font-size:12px;color:var(--mute)">連線檢查：目前沒看到受試者連線。</p>';
   return '<p style="font-size:12px;color:var(--mute)">連線檢查：'+ps.map(p=>'這邊判定「'+esc(H.seen[p.peer]||'未判定')+'」；他的畫面回報「'+esc((p.presence&&typeof p.presence.diag==='string'&&p.presence.diag.slice(0,200))||'（舊版頁面，請他重新整理）')+'」').join('<br>')+'</p>';
 }
@@ -1708,7 +1713,7 @@ function amHost(){
   ps.sort((a,b)=>{const x=key(a),y=key(b);return y[0]-x[0]||y[1]-x[1]||(a.peer<b.peer?-1:1)});
   return !!ps[0].sameTab;
 }
-function reprocessPeers(){if(S.roomNs)for(const p of S.roomNs.peers())onCandPeer(p);renderSideSoon();renderXbar()}
+function reprocessPeers(){for(const p of allPeers())onCandPeer(p);renderSideSoon();renderXbar()}
 async function reloadRooms(){
   try{const rooms=(await store.load('rooms')).map(normRoom);rooms.sort((a,b)=>b.created-a.created);S.rooms=rooms;S.run={};if(!room())S.cur=(S.rooms[0]||{}).id||null;renderAll()}catch(e){toast('讀取聊天室失敗：'+((e&&e.message)||e))}
 }
@@ -1716,7 +1721,7 @@ function checkHost(){
   if(H.hostState==='pending')return;
   const now=amHost()?'host':'other';if(now===H.hostState)return;
   H.hostState=now;
-  if(now==='host')reloadRooms().then(reprocessPeers);   // the other tab saved its work; continue from there
+  if(now==='host'){reloadRooms().then(reprocessPeers);hostBeat()}   // the other tab saved its work; continue from there
   else{flushAll();toast('另一個分頁接手主持受試')}
   renderSideSoon();renderXbar();
 }
@@ -1725,12 +1730,36 @@ async function takeHost(){
   await S.roomNs.presence({hostClaim:{since:HOST.since,prio:HOST.prio}}).catch(()=>{});
   setTimeout(checkHost,300);
 }
+function startDbHosting(){
+  if(H.unIn||!store.db)return;let first=true;
+  H.unIn=store.db.collection('inbox').onSnapshot(q=>{
+    const now=Date.now();
+    for(const d of q.docs){const id=d.id,v=d.data()||{},t=+v.t||0;if(id===store.uid)continue;
+      const old=H.dbp[id];if(old&&old.t===t)continue;
+      if(first&&Math.abs(now-t)>120000)continue;   // left over from an earlier visit
+      const pr={};for(const k of ['exam','obs','diag'])if(v[k]!==undefined)pr[k]=v[k];
+      H.dbp[id]={peer:'db:'+id,by:id,isMe:false,sameTab:false,kind:'viewer',guest:false,via:'db',presence:pr,updatedAt:now,seenAt:now,t};
+      onCandPeer(H.dbp[id]);
+    }
+    first=false;renderSideSoon();renderXbar();
+  },e=>{H.inErr=(e&&e.code)||'error';renderSideSoon()});
+  H.inT=setInterval(()=>{
+    const now=Date.now();let gone=false;
+    for(const [id,p] of Object.entries(H.dbp))if(now-p.seenAt>=DB_FRESH){delete H.dbp[id];delete H.seen[p.peer];const c=H.peerCid[p.peer];if(c&&H.lobby[c]&&H.lobby[c].peer===p.peer)delete H.lobby[c];gone=true}
+    hostBeat();if(gone){renderSideSoon();renderXbar()}
+  },25000);
+  hostBeat();
+}
+function stopDbHosting(){if(H.unIn){H.unIn();H.unIn=null}clearInterval(H.inT);H.inT=0;H.dbp={}}
+// the candidate's page cannot always see the owner in the room, so the hosting tab also beats in a doc he can read
+function hostBeat(){if(!store.db||H.hostState!=='host'||!S.rooms.some(r=>r.examOpen||(r.exam&&r.status==='open')))return;Promise.resolve().then(()=>store.db.doc('exam/hb').set({t:Date.now()})).catch(()=>{})}
 async function startHosting(){
+  startDbHosting();
   const room=await getRoomNs();if(!room||H.unsub)return;
   HOST.since=Date.now();H.hostState='pending';
   room.presence({examHost:true,hostClaim:{since:HOST.since,prio:HOST.prio}}).catch(()=>{});
   H.err=null;H.unsub=room.onPeers(ch=>{for(const p of ch.left){delete H.seen[p.peer];const c=H.peerCid[p.peer];if(c&&H.lobby[c]&&H.lobby[c].peer===p.peer)delete H.lobby[c]}checkHost();for(const p of [...ch.joined,...ch.updated])onCandPeer(p);if(room===S.roomNs){renderSideSoon();renderXbar()}},e=>{H.unsub=null;H.err=(e&&e.code)||'error';renderSideSoon()});
-  setTimeout(()=>{H.hostState=amHost()?'host':'other';reprocessPeers()},HOST_GRACE);
+  setTimeout(()=>{H.hostState=amHost()?'host':'other';reprocessPeers();hostBeat()},HOST_GRACE);
 }
 let rsT=0;function renderSideSoon(){clearTimeout(rsT);rsT=setTimeout(()=>{renderXbar();if(!document.querySelector('#roomForm input:focus,#side input:focus,#side select:focus'))renderSide()},200)}
 function onCandPeer(p){
@@ -1817,9 +1846,9 @@ async function examName(cid){
   try{const ps=await store.user.profiles([cid]);H.names[cid]=(ps[cid]&&ps[cid].name)||''}catch(e){}renderSide();
 }
 function examBox(r){
-  if(r.exam){examName(r.exam.cid);const on=S.roomNs&&S.roomNs.peers().some(p=>!p.sameTab&&H.peerCid[p.peer]===r.exam.cid);
+  if(r.exam){examName(r.exam.cid);const on=allPeers().some(p=>!p.sameTab&&H.peerCid[p.peer]===r.exam.cid);
     return '<p>受試者：'+esc(H.names[r.exam.cid]||'（名字未提供）')+'・'+(r.status!=='open'?'已結束':on?'在線':'離線')+'</p><p>受試者坐在「'+esc(hostLabel(r))+'」的位置。你可以用輸入框旁的選單，以「'+esc(ownerLabel(r))+'」發言、代替角色發言或寫旁白。受試者看得到公開對話，看不到角色設定、資料、私下交代、內心獨白與報告；觀察員只看得到他代表的角色的私人內容。</p>'+(r.status==='open'?candHostDiag(r)+'<button class="btn" id="endBtn">結束這場</button>':'')+(r.status==='open'?lobbyHtml(r):(()=>{const t=S.rooms.find(x=>x.id===r.exam.tpl);return '<p style="font-size:13px">這場已結束。大廳在範本聊天室'+(t?'「'+esc(t.name)+'」'+(t.examOpen?'':'（目前未開放受試）')+'：新的人或要再來一次的人，都到那裡指派。<button class="lnk" data-gotpl="'+esc(t.id)+'">前往大廳</button>':'（已刪除）。')+'</p>'})())}
-  if(r.examOpen)return '<p class="ok" style="margin-bottom:8px">已開放，等待受試者連線。</p><p style="font-size:13px">即時連線：'+(H.err?'錯誤 '+esc(H.err):H.unsub?'監聽中':'未啟動')+'<br>其他在線的人：'+(Object.keys(H.seen).length?Object.values(H.seen).map(esc).join('；'):'沒有')+'</p>'+peerDiagHtml(S.roomNs)+'<p>受試者與觀察員都要以 email 受邀，用自己的帳號打開這個成品。出題者要在瀏覽器分頁直接打開成品網址，不能用對話旁的側欄，這個分頁要保持開啟，角色都在這裡執行，費用由你負擔。</p><p style="font-size:13px">沒有第二個帳號時，可以另開一個分頁按「自我測試」，那個分頁會變成受試者畫面，你自己扮演受試者或觀察員；這個分頁繼續主持。只有擁有者本人能用。<br><button class="btn" id="selfTest" style="margin-top:4px">在這個分頁自我測試</button></p><label class="f" style="margin:8px 0"><span>同時進行的場次 <small>每一場各自呼叫 Claude，費用都由你負擔</small></span><input id="maxLive" type="number" min="1" max="5" value="'+maxLive()+'" style="max-width:90px"></label><button class="btn" id="examClose">關閉開放</button>'+lobbyHtml(r);
+  if(r.examOpen)return '<p class="ok" style="margin-bottom:8px">已開放，等待受試者連線。</p><p style="font-size:13px">即時連線：'+(H.err?'錯誤 '+esc(H.err):H.unsub?'監聽中':'未啟動')+'<br>經資料庫連上的人：'+dbPeers().length+(H.inErr?'（讀取錯誤 '+esc(H.inErr)+'）':'')+'<br>其他在線的人：'+(Object.keys(H.seen).length?Object.values(H.seen).map(esc).join('；'):'沒有')+'</p>'+peerDiagHtml(S.roomNs)+'<p>受試者與觀察員都要以 email 受邀，用自己的帳號打開這個成品。出題者要在瀏覽器分頁直接打開成品網址，不能用對話旁的側欄，這個分頁要保持開啟，角色都在這裡執行，費用由你負擔。</p><p style="font-size:13px">沒有第二個帳號時，可以另開一個分頁按「自我測試」，那個分頁會變成受試者畫面，你自己扮演受試者或觀察員；這個分頁繼續主持。只有擁有者本人能用。<br><button class="btn" id="selfTest" style="margin-top:4px">在這個分頁自我測試</button></p><label class="f" style="margin:8px 0"><span>同時進行的場次 <small>每一場各自呼叫 Claude，費用都由你負擔</small></span><input id="maxLive" type="number" min="1" max="5" value="'+maxLive()+'" style="max-width:90px"></label><button class="btn" id="examClose">關閉開放</button>'+lobbyHtml(r);
   return '<p>把這個聊天室當作場景範本開放。受邀的人打開成品後會先進大廳，由你指派成受試者，或指派成代表某個角色的觀察員。每位受試者會得到一份新的聊天室複本。受試者看得到：場景與背景、他的稱呼與身分、在場角色的名字與公開對話。</p><button class="btn" id="examOpen"'+(S.isOwner&&store.db?'':' disabled title="需要以擁有者身分在 claude.ai 開啟"')+'>開放受試</button>';
 }
 
@@ -1854,10 +1883,37 @@ async function enterCandidate(ex,cid,self){
     drawCand();
   },()=>{});
   X.room=await getRoomNs();
-  if(X.room){X.room.presence({exam:{cid:X.cid,hello:true,...selfFlag()}}).catch(()=>{});X.room.onPeers(ch=>{X.hostOnline=ch.peers.some(p=>!p.sameTab&&(X.self||!p.isMe)&&p.presence&&p.presence.examHost===true);drawCand()},e=>{X.roomErr=(e&&e.code)||'error';X.room=null;drawCand()});X.room.onConnection(c=>{X.conn=c;drawCand()},()=>{})}
+  if(!X.self){
+    store.db.doc('exam/hb').onSnapshot(s=>{const d=s.exists?s.data():null,t=d&&+d.t||0;if(!t)return;
+      // the first read may be an old beat: only take it if it is recent by this clock too; after that, any change is a beat
+      if(X.hbT===undefined?Math.abs(Date.now()-t)<120000:t!==X.hbT)X.hbSeen=Date.now();X.hbT=t;drawCand()},()=>{});
+    setInterval(()=>{candBeat();drawCand()},30000);
+  }
+  sig({exam:{cid:X.cid,hello:true,...selfFlag()}});
+  if(X.room){X.room.onPeers(ch=>{X.roomHost=ch.peers.some(p=>!p.sameTab&&(X.self||!p.isMe)&&p.presence&&p.presence.examHost===true);drawCand()},e=>{X.roomErr=(e&&e.code)||'error';X.room=null;drawCand()});X.room.onConnection(c=>{X.conn=c;drawCand()},()=>{})}
   drawCand();
 }
 const selfFlag=()=>X.self?{self:true}:{};
+/* The candidate's signal (hello, messages, take-backs, whispers, a status line) goes two ways: room presence, and a db
+   doc inbox/<his id> that only he may write. The room does not always put two accounts together; the db does, as long
+   as he was shared with a level that may write (interact or above). The owner reads both and dedupes by message key.
+   Self-test tabs are the owner's own account, where the room works, so they skip the db. */
+const HB_FRESH=75000;
+function hostOn(){return X.roomHost||(X.hbSeen&&Date.now()-X.hbSeen<HB_FRESH)}
+function candLinked(){return !!(X.room||(!X.self&&store.db&&X.dbErr!=='perm'))}
+function sig(patch,roomOnly){
+  if(X.room)X.room.presence(patch).catch(()=>{});
+  if(roomOnly||X.self||!store.db||!store.uid)return;
+  Object.assign(X.sig,patch);X.sigDirty=true;sigWrite();
+}
+async function sigWrite(){
+  if(X.sigBusy||!X.sigDirty)return;X.sigBusy=true;X.sigDirty=false;
+  try{await store.db.doc('inbox/'+store.uid).set({...JSON.parse(JSON.stringify(X.sig)),t:Date.now()});if(X.dbErr){X.dbErr=null;drawCand()}}
+  catch(e){const c=(e&&(e.code||e.message))||'error';X.dbErr=/perm|denied|forbid|not.?allowed|level/i.test(String(c)+' '+String(e&&e.message||''))?'perm':String(c);X.sigDirty=true;drawCand()}
+  finally{X.sigBusy=false}
+  if(X.sigDirty&&X.dbErr!=='perm')setTimeout(sigWrite,X.dbErr?5000:300);
+}
+function candBeat(){if(!X.on||X.self||!store.db)return;X.sigDirty=true;sigWrite()}
 async function candUnsend(k){
   const m=X.log.find(x=>x.who==='you'&&x.k===k&&!x.retracted);if(!m||!candCanSend())return;
   if(!await confirmBox('收回這則訊息？大家會看到「你收回了一則訊息」；收回前已經看過的人仍會記得內容。'))return;
@@ -1869,16 +1925,16 @@ async function startSelfTest(){
   if(!ex||!ex.open){toast('先開放受試');return}
   if(!await confirmBox('這個分頁會變成受試者畫面，讓你自己測試。請另外開一個分頁保持主持，角色在那個分頁執行。要結束測試，重新整理這個分頁即可。'))return;
   flushAll();
-  if(H.unsub){H.unsub();H.unsub=null}H.hostState='off';
+  if(H.unsub){H.unsub();H.unsub=null}stopDbHosting();H.hostState='off';
   const rm=await getRoomNs();if(rm)await rm.presence({examHost:null,hostClaim:null}).catch(()=>{});
   await enterCandidate(ex,'self-'+store.uid,true);
 }
 const selfBanner=()=>X.self?'<p class="warn" style="margin:0 0 6px;font-size:13px">自我測試中：這個畫面和真正的受試者看到的一樣。重新整理這個分頁即可回到出題者畫面。</p>':'';
-function candCanSend(){const s=X.session;return !!(X.room&&s&&s.kind!=='observer'&&s.kind!=='none'&&s.state==='open'&&s.run&&X.logReady)}
+function candCanSend(){const s=X.session;return !!(candLinked()&&s&&s.kind!=='observer'&&s.kind!=='none'&&s.state==='open'&&s.run&&X.logReady)}
 const isObs=()=>!!(X.session&&X.session.kind==='observer');
 function drawObs(){
   const s=X.session,pv=X.priv||[],per=pv.find(x=>x.type==='persona')||{},br=pv.find(x=>x.type==='brief'),docs=pv.filter(x=>x.type==='doc'),rc=color(s.roleColor);
-  const st=!X.room?'這個檢視無法使用即時連線，請用受邀的帳號登入 claude.ai 後開啟。':s.state==='waiting'?'你已被設為觀察員，等受試者開始。':s.state==='ended'?'這場已結束。':!X.hostOnline?'出題者目前離線，耳語會在他回來後處理。':X.wq.length?'耳語送出中（'+X.wq.length+' 則）…':'';
+  const st=!candLinked()?'這個檢視無法連到出題者，請用受邀的帳號登入 claude.ai 後開啟。':s.state==='waiting'?'你已被設為觀察員，等受試者開始。':s.state==='ended'?'這場已結束。':!hostOn()?'出題者目前離線，耳語會在他回來後處理。':X.wq.length?'耳語送出中（'+X.wq.length+' 則）…':'';
   $('#xh').innerHTML=selfBanner()+'<h1>'+esc(s.title||'模擬對話')+'</h1><p class="me">你是觀察員，代表角色「'+esc(s.roleName||'')+'」。只有你看得到他的設定、私下交代、資料與內心獨白；你的耳語只有他知道，其他人和受試者都看不到。</p>'+(s.topic?'<p>'+esc(s.topic)+'</p>':'')+
     '<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:600;font-size:14px">'+esc(s.roleName||'')+' 的人設、私下交代與資料</summary><pre class="p" style="margin-top:6px;max-height:260px">'+esc(['人格與背景：'+(per.persona||'（無）'),'知識與技能：'+(per.skills||'（無）'),'發言習慣：'+(per.style||'（無）'),'記憶：'+(per.memory||'（無）'),'','私下交代：'+((br&&br.text)||'（無）'),...docs.map(d=>'\n《'+d.title+'》'+(d.imgN?'（附 '+d.imgN+' 張圖，這裡不顯示）':'')+'\n'+d.text)].join('\n'))+'</pre></details>'+
     '<div class="xst">'+esc(st)+'</div>';
@@ -1897,17 +1953,17 @@ function drawObs(){
   X.wq.forEach(w=>rows.push('<div class="sys" style="opacity:.6">耳語送出中：'+esc(w.text)+'</div>'));
   el.innerHTML=rows.join('')||'<p class="sys">對話還沒開始。</p>';
   if(atEnd||!drawCand.done)el.scrollTop=el.scrollHeight;drawCand.done=true;
-  const ok=!!(X.room&&s.state==='open'&&s.run);$('#xonce').hidden=false;$('#xinp').placeholder='對 '+(s.roleName||'角色')+' 耳語，例如：問他 WAF 有沒有實際設定過';$('#xsend').textContent='耳語';$('#xsend').disabled=!ok;$('#xinp').disabled=!ok;
+  const ok=!!(candLinked()&&s.state==='open'&&s.run);$('#xonce').hidden=false;$('#xinp').placeholder='對 '+(s.roleName||'角色')+' 耳語，例如：問他 WAF 有沒有實際設定過';$('#xsend').textContent='耳語';$('#xsend').disabled=!ok;$('#xinp').disabled=!ok;
 }
 function drawCand(){
   if(isObs())return drawObs();
   $('#xonce').hidden=true;$('#xsend').textContent='送出';$('#xinp').placeholder='輸入你的回應，Enter 送出、Shift+Enter 換行';
   const s=X.session&&X.session.kind!=='none'?X.session:null,ex=s||X.exam||{},left=s&&s.startedAt&&s.limitMin?Math.max(0,s.startedAt+s.limitMin*60000-Date.now()):null;
-  const st=!X.room?'這個檢視無法使用即時連線，請用受邀的帳號登入 claude.ai 後開啟。':!s?(X.exam&&X.exam.open?(X.hostOnline?'已進入大廳，等出題者安排你的身分…':'等待出題者上線…（如果對方已經開著頁面，請他用瀏覽器分頁直接打開成品網址，不要用對話旁的預覽）'):'目前沒有開放的模擬。'):s.state==='ended'?'這場模擬已結束，謝謝參與。出題者若再安排你，畫面會自動切換到新的一場。':!X.hostOnline?'出題者目前離線，你的訊息會在他回來後處理。':X.queue.length?'送出中（'+X.queue.length+' 則）…':'';
+  const st=X.dbErr==='perm'&&!X.roomHost?'你的分享權限只能檢視，訊息送不到出題者。請邀請你的人在「已共用」把你的權限改成可以互動（或可以編輯），再重新整理。':!candLinked()?'這個檢視無法連到出題者，請用受邀的帳號登入 claude.ai 後開啟。':X.dbErr&&!X.roomHost?'訊息暫時送不到出題者（'+esc(X.dbErr)+'），會自動重試。':!s?(X.exam&&X.exam.open?(hostOn()?'已進入大廳，等出題者安排你的身分…':'等待出題者上線…（如果對方已經開著頁面，請他用瀏覽器分頁直接打開成品網址，不要用對話旁的預覽）'):'目前沒有開放的模擬。'):s.state==='ended'?'這場模擬已結束，謝謝參與。出題者若再安排你，畫面會自動切換到新的一場。':!hostOn()?'出題者目前離線，你的訊息會在他回來後處理。':X.queue.length?'送出中（'+X.queue.length+' 則）…':'';
   $('#xh').innerHTML=selfBanner()+'<h1>'+esc(ex.title||'模擬對話')+'</h1>'+
     '<p class="me">你在這場對話中是「'+esc(ex.hostName||'主持人')+'」'+(ex.hostAs?'：'+esc(ex.hostAs):'')+'</p>'+(ex.topic?'<p>'+esc(ex.topic)+'</p>':'')+
     '<div class="roster">'+(ex.roster||[]).map(x=>'<span style="--c:'+color(x.color)+'"><i class="dot"></i>'+esc(x.name)+'</span>').join('')+'</div>'+
-    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>X.self?!p.sameTab:!p.isMe).length+' 人'+(X.hostOnline?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>'+peerDiagHtml(X.room);
+    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>X.self?!p.sameTab:!p.isMe).length+' 人'+(hostOn()?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>'+peerDiagHtml(X.room);
   const el=$('#xchat'),atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<80;
   const rows=X.log.map((m,i)=>{
     if(m.retracted)return '<div class="sys">'+(m.who==='you'?'你':esc(m.name||'旁白'))+'收回了一則訊息</div>';
@@ -1919,8 +1975,8 @@ function drawCand(){
   X.queue.forEach(q=>rows.push('<div class="msg me" style="opacity:.6"><div><div class="who"><span>你・送出中</span></div><div class="tx">'+esc(q.text)+'</div></div></div>'));
   el.innerHTML=rows.join('')||'<p class="sys">對話還沒開始。</p>';
   if(atEnd||!drawCand.done)el.scrollTop=el.scrollHeight;drawCand.done=true;
-  const ok=candCanSend();$('#xsend').disabled=!ok;$('#xinp').disabled=!(X.room&&s&&s.state==='open');
-  if(s&&s.state==='open'&&!ok){const why=!X.room?'沒有即時連線':!s.run?'場次資料不完整':!X.logReady?'正在載入對話紀錄…':'';if(why)$('#xh .xst').insertAdjacentHTML('beforeend','<div style="font-size:12px;color:var(--mute)">暫時不能送出：'+esc(why)+'</div>')}
+  const ok=candCanSend();$('#xsend').disabled=!ok;$('#xinp').disabled=!(candLinked()&&s&&s.state==='open');
+  if(s&&s.state==='open'&&!ok){const why=!candLinked()?'連不到出題者':!s.run?'場次資料不完整':!X.logReady?'正在載入對話紀錄…':'';if(why)$('#xh .xst').insertAdjacentHTML('beforeend','<div style="font-size:12px;color:var(--mute)">暫時不能送出：'+esc(why)+'</div>')}
   candReport();
 }
 /* Raw view of the realtime room, for when two people both say "connected" yet cannot see each other.
@@ -1936,8 +1992,8 @@ function peerDiagHtml(rm){
       Object.keys(pr).length?'':'沒有狀態'].filter(Boolean).join('・')};
   return '<details class="pdiag"'+(PD_OPEN?' open':'')+'><summary>連線診斷（'+(S.roomConn===undefined?'連線狀態未回報':S.roomConn?'已連上':'未連上')+'，看得到 '+ps.length+' 個連線，含這個分頁'+(S.probe&&!S.probe.err?'；測試房間 '+S.probe.n+' 個':'')+'）</summary><ul>'+ps.map(p=>'<li>'+esc(line(p))+'</li>').join('')+'</ul><p>版本 '+esc((document.querySelector('meta[name=app-version]')||{}).content||'?')+'</p><p>測試房間：'+esc(!S.probe?'未加入':S.probe.err?'無法加入（'+S.probe.err+'）':'看得到 '+S.probe.n+' 個連線（其他帳號 '+S.probe.other+'、外部訪客 '+S.probe.guest+'）')+'</p><p>'+esc(location.host+location.pathname)+'・現在 '+esc(t(Date.now()))+(S.roomConnT?'・連線狀態更新於 '+esc(t(S.roomConnT)):'')+'</p></details>';
 }
-function candDiagStr(){const s=X.session;return [s?(s.kind||'?')+'/'+(s.state||'?'):'無身分','run:'+(s&&s.run?String(s.run).slice(-4):'-'),'紀錄:'+(X.logReady?X.log.length+(X.lrFallback?'(逾時放行)':''):'載入中'),'連線:'+(X.room?(X.conn?'已連上':'未連上'):'無'),'出題者:'+(X.hostOnline?'在線':'沒看到'),'待送:'+X.queue.length,'可送出:'+(candCanSend()?'是':'否')].join('，')}
-function candReport(){if(!X.room)return;const d=candDiagStr();if(d===X.lastDiag)return;X.lastDiag=d;X.room.presence({diag:d}).catch(()=>{})}
+function candDiagStr(){const s=X.session;return [s?(s.kind||'?')+'/'+(s.state||'?'):'無身分','run:'+(s&&s.run?String(s.run).slice(-4):'-'),'紀錄:'+(X.logReady?X.log.length+(X.lrFallback?'(逾時放行)':''):'載入中'),'連線:'+(X.room?(X.conn?'已連上':'未連上'):'無'),'出題者:'+(X.roomHost?'即時連線看得到':hostOn()?'資料庫心跳':'沒看到'),'資料庫訊號:'+(X.self?'不用':X.dbErr?(X.dbErr==='perm'?'權限不足':'錯誤'):'正常'),'待送:'+X.queue.length,'可送出:'+(candCanSend()?'是':'否')].join('，')}
+function candReport(){if(!candLinked())return;const d=candDiagStr();if(d===X.lastDiag)return;X.lastDiag=d;sig({diag:d})}
 async function candSend(){
   const t=$('#xinp').value.trim();if(!t||!candCanSend())return;
   const item={n:Math.max(X.n,...X.log.map(m=>+m.src||0),...X.queue.map(q=>q.n))+1,k:nid(),text:t.slice(0,1000)},next=[...X.queue,item];
@@ -1947,14 +2003,14 @@ async function candSend(){
   drawCand();await pushQueue();
 }
 async function obsSend(){
-  const t=$('#xinp').value.trim(),s=X.session;if(!t||!X.room||!s||s.state!=='open'||!s.run)return;
+  const t=$('#xinp').value.trim(),s=X.session;if(!t||!candLinked()||!s||s.state!=='open'||!s.run)return;
   const n=Math.max(X.wn||0,...(X.priv||[]).filter(x=>x.type==='whisper').map(x=>+x.n||0),...X.wq.map(w=>w.n))+1;
   const next=[...X.wq,{n,k:nid(),text:t.slice(0,500),once:$('#xonce').value==='once'}];
   if(new TextEncoder().encode(JSON.stringify({obs:{cid:X.cid,run:s.run,w:next,self:true}})).length>3800){toast('前面的耳語還在送出中，請稍等');return}
   X.wn=n;X.wq=next;$('#xinp').value='';drawCand();await pushW();
 }
-async function pushW(){if(!X.room||!X.session)return;try{await X.room.presence({obs:{cid:X.cid,run:X.session.run,w:X.wq,...selfFlag()}})}catch(e){toast('耳語送出失敗，下一次送出時會一起重送')}}
-async function pushQueue(){if(!X.room||!X.session)return;try{await X.room.presence({exam:{cid:X.cid,run:X.session.run,say:X.queue,...(X.un&&X.un.length?{un:X.un}:{}),...selfFlag()}})}catch(e){toast('送出失敗，下一次送出時會一起重送')}}
+async function pushW(){if(!candLinked()||!X.session)return;sig({obs:{cid:X.cid,run:X.session.run,w:X.wq,...selfFlag()}})}
+async function pushQueue(){if(!candLinked()||!X.session)return;sig({exam:{cid:X.cid,run:X.session.run,say:X.queue,...(X.un&&X.un.length?{un:X.un}:{}),...selfFlag()}})}
 $('#xform').addEventListener('submit',e=>{e.preventDefault();isObs()?obsSend():candSend()});
 $('#xinp').addEventListener('input',e=>{if(!X.room||isObs())return;const now=Date.now(),on=!!e.target.value.trim();if(!on){if(X.typing){X.typing=0;X.room.presence({typing:0}).catch(()=>{})}return}if(now-(X.typing||0)>1500){X.typing=now;X.room.presence({typing:now}).catch(()=>{})}});
 $('#xinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();isObs()?obsSend():candSend()}});

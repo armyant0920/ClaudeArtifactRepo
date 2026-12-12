@@ -104,14 +104,14 @@ function createBackend({rules = []} = {}) {
   }
 
   function roomFor(who) {
-    const me = {peer: 'p' + (++peerSeq), by: who.anon ? null : who.uid, presence: {}, kind: 'viewer'};   // anon: the platform did not vouch for this sender
+    const me = {peer: 'p' + (++peerSeq), by: who.anon ? null : who.uid, presence: {}, kind: 'viewer', iso: !!who.isolated};   // anon: the platform did not vouch for this sender; isolated: the room puts this viewer with nobody
     peers.set(me.peer, me);
     // every receiver sees peers from its own side (isMe / sameTab are relative to the receiver)
     const viewFor = (rx, p) => ({peer: p.peer, by: p.by, isMe: p.by !== null && p.by === rx.by, sameTab: p.peer === rx.peer, kind: p.kind, guest: false, presence: Object.freeze({...p.presence}), updatedAt: Date.now()});
-    const allFor = rx => [...peers.values()].map(p => viewFor(rx, p));
+    const allFor = rx => [...peers.values()].filter(p => p === rx || (!p.iso && !rx.iso)).map(p => viewFor(rx, p));
     const all = () => allFor(me);
     const broadcast = (changed, joined) => setTimeout(() => {
-      for (const w of [...peerWatchers]) { const v = viewFor(w.rx, changed); w.fn({peers: allFor(w.rx), joined: joined ? [v] : [], left: [], updated: joined ? [] : [v]}) }
+      for (const w of [...peerWatchers]) { if (w.rx !== changed && (w.rx.iso || changed.iso)) continue; const v = viewFor(w.rx, changed); w.fn({peers: allFor(w.rx), joined: joined ? [v] : [], left: [], updated: joined ? [] : [v]}) }
     }, 0);
     broadcast(me, true);
     return {

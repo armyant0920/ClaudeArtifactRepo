@@ -22,6 +22,16 @@
               "path": "sessions/{self}",
               "read": "view",
               "write": "owner"
+            },
+            {
+              "path": "inbox",
+              "read": "owner",
+              "write": "owner"
+            },
+            {
+              "path": "inbox/{self}",
+              "read": "view",
+              "write": "interact"
             }
           ]
         },
@@ -84,6 +94,16 @@
                   "path": "sessions/{self}",
                   "read": "view",
                   "write": "owner"
+                },
+                {
+                  "path": "inbox",
+                  "read": "owner",
+                  "write": "owner"
+                },
+                {
+                  "path": "inbox/{self}",
+                  "read": "view",
+                  "write": "interact"
                 }
               ]
             },
