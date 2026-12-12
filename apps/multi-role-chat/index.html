@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.18">
+<meta name="app-version" content="1.1.0-beta.19">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -493,7 +493,7 @@ function floorLines(r,role){
       if(a&&now-a.t>=1800000)out.push('距離面板上最後一則訊息已經過了 '+dur(now-a.t)+'。');
       else if(a&&b&&a.t-b.t>=1800000)out.push('面板上最後一則和前一則之間隔了 '+dur(a.t-b.t)+'。');
       return out})(),
-    ...(()=>{const k=streakOf(r);if(k.n<3)return[];return k.who===role.id?['這一段一直是你在和真人一問一答：你已經連續問了 '+k.n+' 輪，其他人都還沒接話。']:getRole(k.who)?['這一段一直是 '+getRole(k.who).name+' 在和真人一問一答（已連續 '+k.n+' 輪）。']:[]})(),
+    ...(()=>{const k=streakOf(r);if(k.n<3)return[];return k.who===role.id?['這一段一直是你在和真人一來一往：已經連續 '+k.n+' 輪，其他人都還沒接話。']:getRole(k.who)?['這一段一直是 '+getRole(k.who).name+' 在和真人一來一往（已連續 '+k.n+' 輪）。']:[]})(),
     ...(()=>{const lh=lastHumanMsg(r);return toAllMsg(lh)&&!spokeSince(r,lh,role.id)?['剛才「'+(lh.who==='owner'?ownerLabel(r):hostLabel(r))+'」請每個人都回應，你還沒回應。']:[]})(),''];
 }
 function buildPrompt(r,role,nudge,att){
@@ -513,9 +513,9 @@ function buildPrompt(r,role,nudge,att){
 '4. 延續記憶裡的立場、承諾與恩怨。',
 '5. 別人聽不到你心裡的話：想交棒、覺得問夠了、想請某人發言，要說出口。',
 '【談話的節奏】依場合調整：緊急時短而直接，閒聊時你來我往，大題目一段一段展開。聊天訊息常分幾則送出，別人還沒講到重點可能只是在鋪陳。',
-'【和真人說話】'+humanLabels(r).map(x=>'「'+x+'」').join('和')+'是真人，正在打字：比你們慢、一次說得少；回答只到一部分，多半是還在想或還在打，不一定是閃躲。',
-'先接住他剛說的（追問、表示理解或質疑），再決定要不要換話題；一次只問一個問題；別人的問題他還沒回答，就不要再丟新問題。同一件事他已經答過，就不要換個說法再問；你已經連續追問很多輪時，想想是不是該收尾或交給別人。',
-'他離題時，像真人一樣判斷是閃躲、換個角度回答，還是聊開了；從場景推想這個場合的處境和輕重，依你的個性決定要多嚴格，要拉回來就自然地說，不要像審問。訊息長度像真人在聊天室打字，除非你的習慣本來就長。',
+'【和真人說話】'+humanLabels(r).map(x=>'「'+x+'」').join('和')+'是真人，正在打字：比你們慢、一次說得少；話只說到一部分，多半是還在想或還在打。',
+'回應他時，先接住他剛說的，再決定要不要換話題；一次丟給他一件事就好，別人剛丟給他的還沒回，就不要再加新的。他已經說過的事，不要換個說法再問一次；你已經連續和他一來一往很多輪時，想想是不是該讓別人接話。',
+'他把話題帶到別處時，從場景推想這個場合的處境和輕重，依你的個性和你在意的事，決定要跟著聊、拉回來，還是讓他說下去；要拉回來就自然地說。訊息長度像真人在聊天室打字，除非你的習慣本來就長。',
 '【你現在要做的事】',
 nudge?(r.exam?'輪到你發言了，請回應。':hostLabel(r)+'點名要你發言，請回應。'):'判斷此刻要不要發言。不是每個人都要回應每一句；沒有新觀點、不在你的專長，或你剛說過話時，可以沉默。',
 ...(nudge?[]:['先看面板最後一段話是對誰說的、說完了沒，依場合的正式程度和你的個性，判斷開口會不會打斷別人或搶走別人該回答的機會；想讓別人先講，就把名字寫在 yieldTo。一群人被點名回應時（例如「大家」「所有人」），每個人都要回應，不是只派一個代表。']),
@@ -986,7 +986,7 @@ function drawRoomForm(){
     '<label class="f"><span>'+(d.mode==='edit'?'套用範本到這一間 <small>會改寫場景、稱呼與目標，不會開新聊天室</small>':'場景範本 <small>套用後填入建議內容，再自行修改</small>')+'</span><select id="rmTpl"><option value="">（不套用）</option>'+Object.entries(TPL).map(([k,t])=>'<option value="'+k+'"'+(d.tpl===k?' selected':'')+'>'+t.label+'</option>').join('')+'</select></label></div>'+
     '<label class="f"><span>場景與背景 <small>所有參與者都看得到</small></span><textarea id="rmTopic" style="min-height:110px">'+esc(d.topic)+'</textarea></label>'+
     '<div class="two"><label class="f"><span>你在場景中的稱呼 <small>角色會這樣叫你，預設「主持人」</small></span><input id="rmHostName" maxlength="20" value="'+esc(d.hostName)+'" placeholder="例如：應徵者、新同事"></label>'+
-    '<label class="f"><span>你的身分 <small>所有參與者都看得到</small></span><input id="rmHostAs" maxlength="300" value="'+esc(d.hostAs)+'" placeholder="例如：應徵後端工程師的候選人"></label></div>'+
+    '<label class="f"><span>你的身分 <small>所有參與者都看得到</small></span><input id="rmHostAs" maxlength="300" value="'+esc(d.hostAs)+'" placeholder="例如：剛到職的新同事、來應徵的候選人"></label></div>'+
     '<details class="f"'+(d.ownerName||d.ownerAs?' open':'')+'><summary style="cursor:pointer">受試模式：出題者自己也在場 <small>受試者坐上面「你」的位置時，你用這個稱呼發言</small></summary><div class="two" style="margin-top:8px"><label class="f"><span>出題者的稱呼 <small>留空則為「'+esc(d.hostName&&d.hostName!=='主持人'?'主持人':'出題者')+'」</small></span><input id="rmOwnerName" maxlength="20" value="'+esc(d.ownerName)+'" placeholder="例如：部門主管"></label><label class="f"><span>出題者的身分 <small>填了，角色從一開始就知道他在場</small></span><input id="rmOwnerAs" maxlength="300" value="'+esc(d.ownerAs)+'" placeholder="例如：用人單位主管，最後決定錄取與否"></label></div></details>'+
     (d.mode==='new'?'<div class="f"><span>誰參與</span>'+picker('part',S.roles,id=>d.roleIds.includes(id),'data-part')+'</div>':'')+
     '<h3>資料</h3><p class="hint">履歷、職務需求、報表或規格圖等，可以只給部分角色看；你自己永遠看得到。每份文字最多送出 8000 字、最多 4 張圖。</p>'+
@@ -1006,7 +1006,7 @@ function drawRoomForm(){
     '<p class="hint">每個角色每次回覆多寫一兩句沒說出口的想法，只有你看得到。用量：每次呼叫的輸出多幾十字，提示裡多帶他自己最近 3 則想法。</p>'+
     '<label class="f"><span>時間限制（分鐘） <small>0 = 不限</small></span><input id="rmLimit" type="number" min="0" max="240" value="'+d.limitMin+'" style="max-width:120px"></label>'+
     '<p class="hint">從你第一次發言開始計時，時間到自動散會。不會多呼叫 Claude，只在角色提示裡多一行剩餘時間。自己看時間手動散會的話，保持 0 就好。</p>'+
-    '<label class="f"><span>目標或議題 <small>角色看不到這一欄</small></span><textarea id="rmGoal">'+esc(d.goal)+'</textarea></label>'+
+    '<label class="f"><span>檢查目標 <small>給「現在檢查」和自動散會用，角色看不到；要讓角色知道，請寫進場景說明（大家都知道）或私下交代（只有他知道）</small></span><textarea id="rmGoal">'+esc(d.goal)+'</textarea></label>'+
     '<label class="chk"><input type="checkbox" id="rmGoalAuto"'+(d.goalAuto?' checked':'')+'>自動檢查目標</label>'+
     '<p class="hint">開：每次對話停下來等你時，多一次 Claude 呼叫，送出目標與最近 200 則公開對話，判斷是否已妥善處理。關：只有按頂端的「現在檢查」才檢查；沒填目標就完全不會呼叫。</p>'+
     '<label class="chk"><input type="checkbox" id="rmGoalEnd"'+(d.goalEnd?' checked':'')+'>目標判定達成時自動散會</label>';
@@ -1889,7 +1889,7 @@ function drawCand(){
   if(isObs())return drawObs();
   $('#xonce').hidden=true;$('#xsend').textContent='送出';$('#xinp').placeholder='輸入你的回應，Enter 送出、Shift+Enter 換行';
   const s=X.session&&X.session.kind!=='none'?X.session:null,ex=s||X.exam||{},left=s&&s.startedAt&&s.limitMin?Math.max(0,s.startedAt+s.limitMin*60000-Date.now()):null;
-  const st=!X.room?'這個檢視無法使用即時連線，請用受邀的帳號登入 claude.ai 後開啟。':!s?(X.exam&&X.exam.open?(X.hostOnline?'已進入大廳，等出題者安排你的身分…':'等待出題者上線…'):'目前沒有開放的模擬。'):s.state==='ended'?'這場模擬已結束，謝謝參與。出題者若再安排你，畫面會自動切換到新的一場。':!X.hostOnline?'出題者目前離線，你的訊息會在他回來後處理。':X.queue.length?'送出中（'+X.queue.length+' 則）…':'';
+  const st=!X.room?'這個檢視無法使用即時連線，請用受邀的帳號登入 claude.ai 後開啟。':!s?(X.exam&&X.exam.open?(X.hostOnline?'已進入大廳，等出題者安排你的身分…':'等待出題者上線…（如果對方已經開著頁面，請他用瀏覽器分頁直接打開成品網址，不要用對話旁的預覽）'):'目前沒有開放的模擬。'):s.state==='ended'?'這場模擬已結束，謝謝參與。出題者若再安排你，畫面會自動切換到新的一場。':!X.hostOnline?'出題者目前離線，你的訊息會在他回來後處理。':X.queue.length?'送出中（'+X.queue.length+' 則）…':'';
   $('#xh').innerHTML=selfBanner()+'<h1>'+esc(ex.title||'模擬對話')+'</h1>'+
     '<p class="me">你在這場對話中是「'+esc(ex.hostName||'主持人')+'」'+(ex.hostAs?'：'+esc(ex.hostAs):'')+'</p>'+(ex.topic?'<p>'+esc(ex.topic)+'</p>':'')+
     '<div class="roster">'+(ex.roster||[]).map(x=>'<span style="--c:'+color(x.color)+'"><i class="dot"></i>'+esc(x.name)+'</span>').join('')+'</div>'+

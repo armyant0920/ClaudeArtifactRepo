@@ -41,7 +41,7 @@ module.exports = async html => {
     const later = calls.slice(before).filter(x => !x.input.includes('較早的部分'));
     c.check('之後每位角色的提示都帶著前情提要', later.length > 0 && later.every(x => x.input.includes('【更早的對話重點】') && x.input.includes('自稱 Andy')));
     const ja = later.find(x => nameOf(x.input) === '甲'), yi = later.find(x => nameOf(x.input) === '乙');
-    c.check('一直由同一位角色追問時，他知道自己已經連續問了幾輪，其他人也知道', /你已經連續問了 \d+ 輪/.test(ja.input) && /一直是 甲 在和真人一問一答/.test(yi.input));
+    c.check('一直由同一位角色追問時，他知道自己已經連續問了幾輪，其他人也知道', /你在和真人一來一往：已經連續 \d+ 輪/.test(ja.input) && /一直是 甲 在和真人一來一往/.test(yi.input));
     c.check('提示說明記憶裡的人不一定在場、真人的稱呼以他自己說的為準', later.every(x => x.input.includes('你記憶裡提到的人不一定在場') && x.input.includes('以他自己在面板上說的為準')));
     c.check('沒有執行期錯誤（前情提要）', !t.errors.length, t.errors);
     t.close();

@@ -29,7 +29,7 @@ module.exports = async html => {
   $('#inp').value = '大家好，今天討論 API 改版'; t.submit($('#form'));
   await t.waitFor(() => calls.length && idle());
   c.check('發言者在等真人回應時，這一輪後就停下，不再問其他人', calls.length === 4 && roleMsgs() === 1, {calls: calls.length, msgs: roleMsgs()});
-  c.check('提示裡有「和真人說話」的原則', calls[0].input.includes('【和真人說話】') && calls[0].input.includes('一次只問一個問題'));
+  c.check('提示裡有「和真人說話」的原則', calls[0].input.includes('【和真人說話】') && calls[0].input.includes('一次丟給他一件事就好'));
   c.check('提示要求說明發言在等誰回應', calls[0].input.includes('"expectReply"'));
 
   const th1 = d.querySelectorAll('#chat .th').length;
