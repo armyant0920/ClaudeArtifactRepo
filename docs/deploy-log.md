@@ -33,6 +33,7 @@
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797065197-ccab | 分支 multi-role/examinee-mode (c964b2b) | 1.1.0-beta.20（連線診斷），能力宣告不變；發布前檢查線上版本 495c 與紀錄一致 |
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797066826-0d45 | 分支 multi-role/examinee-mode (3cc65d9) | 1.1.0-beta.21（連線診斷加連線狀態與時間），能力宣告不變；發布前檢查線上版本 ccab 與紀錄一致 |
 | 2026-12-12 | multi-role | 受試模式測試版 | 1797067771-c31c | 分支 multi-role/examinee-mode (95e29ff) | 1.1.0-beta.22（連線診斷加具名測試房間），能力宣告不變；發布前檢查線上版本 0d45 與紀錄一致 |
+| 2026-12-12 | multi-role | 受試模式測試版 | 1797068795-9c9d | 分支 multi-role/examinee-mode (cbb6092) | 1.1.0-beta.23（受邀者訊號經資料庫、主持心跳）；先宣告能力新增 inbox 規則（1ec7）再發布；發布前檢查線上版本 c31c 與紀錄一致 |
 
 git 欄位寫 tag 和 commit；tag 由使用者在本機執行 `scripts/push-tags.sh` 推上 GitHub，commit 才是最終依據。
 
