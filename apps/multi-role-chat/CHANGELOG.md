@@ -2,7 +2,7 @@
 
 成品：[多角色模擬](https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9)　版本號規則見根目錄 CLAUDE.md。
 
-## 未發布：v1.1.0-beta.16（分支 multi-role/examinee-mode，受試模式測試版成品）
+## 未發布：v1.1.0-beta.16（分支 multi-role/examinee-mode，受試模式測試版成品 fbb6）
 依 2.5 小時面試測試（522 則）的盤點修正，並減少用量。
 
 對話品質
