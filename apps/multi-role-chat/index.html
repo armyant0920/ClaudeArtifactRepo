@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.21">
+<meta name="app-version" content="1.1.0-beta.22">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -1668,7 +1668,18 @@ function lobbyHtml(r){
 const examPublic=r=>({title:r.name,topic:r.topic||'',hostName:hostLabel(r),hostAs:r.hostAs||'',limitMin:r.limitMin||0,roster:[...(r.ownerName||r.ownerAs?[{name:ownerLabel(r),color:'#5f6b73'}]:[]),...r.roleIds.map(getRole).filter(Boolean).map(x=>({name:x.name,color:color(x.color)}))]});
 async function getRoomNs(){if(S.roomNs!==undefined)return S.roomNs;try{S.roomNs=window.claude&&claude.use?await Promise.race([claude.use('room'),sleep(10000).then(()=>null)]):null}catch(e){S.roomNs=null}
   if(S.roomNs)try{S.roomNs.onConnection(c=>{S.roomConn=c;S.roomConnT=Date.now();if(typeof renderSideSoon==='function'&&!X.on)renderSideSoon()},()=>{})}catch(e){}
+  if(S.roomNs)probeRoom();
   return S.roomNs}
+/* Diagnostic only: also join a named group room and count who is there. If people who cannot see each other in the
+   page's default room do see each other here, the named room is a way around it. Carries no data. */
+async function probeRoom(){
+  const redraw=()=>{if(X.on)drawCand();else if(typeof renderSideSoon==='function')renderSideSoon()};
+  if(typeof S.roomNs.join!=='function'){S.probe={err:'沒有 join'};return}
+  try{const g=await Promise.race([S.roomNs.join('diag'),sleep(10000).then(()=>null)]);if(!g){S.probe={err:'逾時'};redraw();return}
+    S.probe={g,n:0,other:0,guest:0};g.presence({probe:1}).catch(()=>{});
+    g.onPeers(ch=>{const ps=ch.peers||[];S.probe.n=ps.length;S.probe.other=ps.filter(p=>!p.isMe).length;S.probe.guest=ps.filter(p=>p.guest&&!p.sameTab).length;redraw()},e=>{S.probe={err:(e&&e.code)||'錯誤'};redraw()})
+  }catch(e){S.probe={err:(e&&(e.code||e.message))||'錯誤'};redraw()}
+}
 async function examReady(){return !!(store.db&&store.user&&S.isOwner&&await getRoomNs())}
 function refreshOffer(r){if(r&&r.examOpen&&store.db&&S.isOwner)store.write('exam',()=>store.db.doc('exam/current').set({open:true,...examPublic(r),t:Date.now()}))}
 async function openExam(r){
@@ -1923,7 +1934,7 @@ function peerDiagHtml(rm){
     return [p.sameTab?'這個分頁':'peer '+String(p.peer||'').slice(-4),p.isMe?'同帳號':'其他帳號',p.guest?'外部訪客':'',p.kind||'?',p.by?'身分已驗證':'身分未驗證',
       hc?'主持宣告（開始 '+t(hc.since)+(+hc.prio?'，接手 '+t(hc.prio):'')+'）':'',pr.examHost===true?'主持中':'',pr.exam&&typeof pr.exam==='object'?'受邀者訊號':'',
       Object.keys(pr).length?'':'沒有狀態'].filter(Boolean).join('・')};
-  return '<details class="pdiag"'+(PD_OPEN?' open':'')+'><summary>連線診斷（'+(S.roomConn===undefined?'連線狀態未回報':S.roomConn?'已連上':'未連上')+'，看得到 '+ps.length+' 個連線，含這個分頁）</summary><ul>'+ps.map(p=>'<li>'+esc(line(p))+'</li>').join('')+'</ul><p>版本 '+esc((document.querySelector('meta[name=app-version]')||{}).content||'?')+'・'+esc(location.host+location.pathname)+'・現在 '+esc(t(Date.now()))+(S.roomConnT?'・連線狀態更新於 '+esc(t(S.roomConnT)):'')+'</p></details>';
+  return '<details class="pdiag"'+(PD_OPEN?' open':'')+'><summary>連線診斷（'+(S.roomConn===undefined?'連線狀態未回報':S.roomConn?'已連上':'未連上')+'，看得到 '+ps.length+' 個連線，含這個分頁'+(S.probe&&!S.probe.err?'；測試房間 '+S.probe.n+' 個':'')+'）</summary><ul>'+ps.map(p=>'<li>'+esc(line(p))+'</li>').join('')+'</ul><p>版本 '+esc((document.querySelector('meta[name=app-version]')||{}).content||'?')+'</p><p>測試房間：'+esc(!S.probe?'未加入':S.probe.err?'無法加入（'+S.probe.err+'）':'看得到 '+S.probe.n+' 個連線（其他帳號 '+S.probe.other+'、外部訪客 '+S.probe.guest+'）')+'</p><p>'+esc(location.host+location.pathname)+'・現在 '+esc(t(Date.now()))+(S.roomConnT?'・連線狀態更新於 '+esc(t(S.roomConnT)):'')+'</p></details>';
 }
 function candDiagStr(){const s=X.session;return [s?(s.kind||'?')+'/'+(s.state||'?'):'無身分','run:'+(s&&s.run?String(s.run).slice(-4):'-'),'紀錄:'+(X.logReady?X.log.length+(X.lrFallback?'(逾時放行)':''):'載入中'),'連線:'+(X.room?(X.conn?'已連上':'未連上'):'無'),'出題者:'+(X.hostOnline?'在線':'沒看到'),'待送:'+X.queue.length,'可送出:'+(candCanSend()?'是':'否')].join('，')}
 function candReport(){if(!X.room)return;const d=candDiagStr();if(d===X.lastDiag)return;X.lastDiag=d;X.room.presence({diag:d}).catch(()=>{})}
