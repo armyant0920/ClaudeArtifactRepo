@@ -2,7 +2,7 @@
 
 成品：[多角色模擬](https://claude.ai/artifact/PxXM8KEUgw9qJtWcxi8PL9)　版本號規則見根目錄 CLAUDE.md。
 
-## v1.1.0-beta.21（分支 multi-role/examinee-mode）
+## v1.1.0-beta.21（受試模式測試版成品 0d45）
 - 連線診斷加上平台回報的連線狀態（已連上／未連上）與時間戳記（現在時間、連線狀態最後更新時間），主持方與受邀者兩邊對照截圖時可以確認是不是同一時間、是否真的連上。
 
 ## v1.1.0-beta.20（受試模式測試版成品 ccab）
