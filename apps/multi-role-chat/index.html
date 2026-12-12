@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.14">
+<meta name="app-version" content="1.1.0-beta.15">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -246,7 +246,7 @@ details.brief textarea{width:100%;border-radius:10px;border:1px solid var(--line
 <dialog id="dlgRoom"><div class="dlg">
   <div class="dh"><h2 id="roomTitle">開新聊天室</h2><button class="btn" data-close>取消</button></div>
   <div class="db" id="roomForm"></div>
-  <div class="df"><button class="btn pri" id="roomCreate">開始聊天</button></div>
+  <div class="df"><button class="btn" id="roomSaveAs" hidden title="用目前填的設定開一間新的聊天室，這一間不變">另存成新聊天室</button><button class="btn pri" id="roomCreate">開始聊天</button></div>
 </div></dialog>
 
 <dialog id="dlgAudit"><div class="dlg">
@@ -892,14 +892,15 @@ function openRoomDlg(r){
   if(!r&&!S.roles.length){$('#roomTitle').textContent='開新聊天室';$('#roomForm').innerHTML='<p>角色庫還是空的，先建立角色或載入範例。</p><div class="row"><button class="btn" id="goRoles">打開角色庫</button><button class="btn" id="demo2">載入範例</button></div>';$('#roomCreate').disabled=true;$('#dlgRoom').showModal();return}
   S.rd=r?{mode:'edit',quietSec:r.quietSec!=null?r.quietSec:4,roomId:r.id,tpl:'',name:r.name,topic:r.topic||'',hostName:r.hostName||'',hostAs:r.hostAs||'',ownerName:r.ownerName||'',ownerAs:r.ownerAs||'',roleIds:r.roleIds.slice(),docs:JSON.parse(JSON.stringify(r.docs||[])),briefs:{...(r.briefs||{})},limitMin:r.limitMin||0,maxTurns:r.maxTurns||8,goal:r.goal||'',goalEnd:r.goalEnd!==false,goalAuto:r.goalAuto!==false,thoughtsOn:r.thoughtsOn!==false}
     :{mode:'new',quietSec:4,tpl:'',name:'新的討論',topic:'',hostName:'',hostAs:'',ownerName:'',ownerAs:'',roleIds:S.roles.map(x=>x.id),docs:[],briefs:{},limitMin:0,maxTurns:8,goal:'',goalEnd:true,goalAuto:false,thoughtsOn:true};
-  $('#roomTitle').textContent=r?'場景設定':'開新聊天室';$('#roomCreate').textContent=r?'儲存':'開始聊天';$('#roomCreate').disabled=false;
+  $('#roomTitle').textContent=r?'場景設定：'+r.name:'開新聊天室';$('#roomCreate').textContent=r?'儲存到這一間':'開始聊天';$('#roomCreate').disabled=false;$('#roomSaveAs').hidden=!r;
   drawRoomForm();$('#dlgRoom').showModal();
 }
 function drawRoomForm(){
   const d=S.rd,parts=d.roleIds.map(getRole).filter(Boolean);
   $('#roomForm').innerHTML=
     '<div class="two"><label class="f"><span>聊天室名稱</span><input id="rmName" maxlength="40" value="'+esc(d.name)+'"></label>'+
-    '<label class="f"><span>場景範本 <small>套用後填入建議內容，再自行修改</small></span><select id="rmTpl"><option value="">（不套用）</option>'+Object.entries(TPL).map(([k,t])=>'<option value="'+k+'"'+(d.tpl===k?' selected':'')+'>'+t.label+'</option>').join('')+'</select></label></div>'+
+    (d.mode==='edit'?'<p class="hint" style="margin:0 0 10px">你正在修改「'+esc((S.rooms.find(x=>x.id===d.roomId)||{}).name||'')+'」'+((S.rooms.find(x=>x.id===d.roomId)||{}).exam?'（這是一場受試的複本，改這裡不會影響範本）':'')+'。要另開一間，按下方的「另存成新聊天室」，或頂端的「新聊天室」。</p>':'')+
+    '<label class="f"><span>'+(d.mode==='edit'?'套用範本到這一間 <small>會改寫場景、稱呼與目標，不會開新聊天室</small>':'場景範本 <small>套用後填入建議內容，再自行修改</small>')+'</span><select id="rmTpl"><option value="">（不套用）</option>'+Object.entries(TPL).map(([k,t])=>'<option value="'+k+'"'+(d.tpl===k?' selected':'')+'>'+t.label+'</option>').join('')+'</select></label></div>'+
     '<label class="f"><span>場景與背景 <small>所有參與者都看得到</small></span><textarea id="rmTopic" style="min-height:110px">'+esc(d.topic)+'</textarea></label>'+
     '<div class="two"><label class="f"><span>你在場景中的稱呼 <small>角色會這樣叫你，預設「主持人」</small></span><input id="rmHostName" maxlength="20" value="'+esc(d.hostName)+'" placeholder="例如：應徵者、新同事"></label>'+
     '<label class="f"><span>你的身分 <small>所有參與者都看得到</small></span><input id="rmHostAs" maxlength="300" value="'+esc(d.hostAs)+'" placeholder="例如：應徵後端工程師的候選人"></label></div>'+
@@ -952,15 +953,19 @@ function applyTpl(k){
   for(const title of t.docs)if(!d.docs.some(x=>x.title===title))d.docs.push({id:nid(),title,text:'',all:true,vis:[]});
   drawRoomForm();
 }
-function saveRoomDlg(){
+function saveRoomDlg(asNew){
   readRoomForm();const d=S.rd;if(!d)return;
   if(!d.name){toast('請輸入名稱');return}
   const docs=d.docs.filter(x=>(x.title||'').trim()||(x.text||'').trim()||(x.imgs||[]).length).map(x=>({id:x.id||nid(),title:(x.title||'').trim().slice(0,60)||'資料',text:(x.text||'').slice(0,20000),imgs:(x.imgs||[]).slice(0,4),all:x.all!==false,vis:x.all!==false?[]:(x.vis||[])}));
   const briefs={};for(const [k,v] of Object.entries(d.briefs))if(v&&v.trim())briefs[k]=v.trim().slice(0,3000);
   const extra={quietSec:Number.isFinite(d.quietSec)?d.quietSec:4,hostName:d.hostName.slice(0,20),hostAs:d.hostAs.slice(0,300),ownerName:d.ownerName.slice(0,20),ownerAs:d.ownerAs.slice(0,300),docs,briefs,limitMin:d.limitMin,goal:d.goal.slice(0,2000),goalEnd:d.goalEnd,goalAuto:d.goalAuto,thoughtsOn:d.thoughtsOn};
-  if(d.mode==='new'){
-    if(!d.roleIds.length){toast('至少選一個角色');return}
-    createRoom(d.name,d.topic,d.roleIds,d.maxTurns,extra);
+  if(d.mode==='new'||asNew){
+    const ids=d.roleIds.filter(id=>getRole(id));if(!ids.length){toast('至少選一個角色');return}
+    const src=asNew&&S.rooms.find(x=>x.id===d.roomId);
+    const name=src&&d.name===src.name?(d.tpl&&TPL[d.tpl]?TPL[d.tpl].name:d.name.replace(/・受試$/,'')+'（副本）'):d.name;
+    if(asNew){extra.docs=extra.docs.map(x=>({...x,id:nid()}));extra.thoughtHide=(src.thoughtHide||[]).slice()}
+    createRoom(name.slice(0,40),d.topic,ids,d.maxTurns,extra);
+    if(asNew)toast('已另存成「'+name.slice(0,40)+'」，原本的聊天室沒有改動');
   }else{
     const r=S.rooms.find(x=>x.id===d.roomId);if(!r)return;
     const pub=x=>JSON.stringify([x.topic||'',x.hostName||'',x.hostAs||'',x.ownerName||'',x.ownerAs||'']),sig=x=>JSON.stringify((x.docs||[]).map(y=>[y.title,y.text,y.imgs,y.all,y.vis]));
@@ -1870,6 +1875,7 @@ document.addEventListener('click',e=>{
     case 'roleSave':saveDraft();break;
     case 'roleDel':(async()=>{const d=S.draft;if(!await confirmBox('刪除角色「'+d.name+'」？已發過的訊息會保留。'))return;S.roles=S.roles.filter(r=>r.id!==d.id);store.del('roles',d.id);S.draft=S.roles[0]?{...S.roles[0]}:blankRole();drawRoles();renderAll()})();break;
     case 'roomCreate':saveRoomDlg();break;
+    case 'roomSaveAs':saveRoomDlg(true);break;
     case 'docAdd':readRoomForm();S.rd.docs.push({id:nid(),title:'',text:'',all:true,vis:[]});drawRoomForm();break;
     case 'docFile':readRoomForm();$('#docFileIn').click();break;
     case 'goalBtn':{const r=room();if(!r)break;if(RS(r).busy){toast('等這一輪結束後再檢查');break}checkGoal(r,true);break}
@@ -1891,7 +1897,7 @@ document.addEventListener('click',e=>{
     case 'takeHost':takeHost();break;
     case 'selfTest':startSelfTest();break;
     case 'invBtn':invite($('#invSel').value);break;
-    case 'delRoom':(async()=>{const r=room();if(!r||!await confirmBox('刪除聊天室「'+r.name+'」與全部訊息？'+(r.exam&&r.status==='open'?'這場受試會先結束。':r.examOpen?'受試開放也會關閉。':'')))return;if(r.exam&&r.status==='open')examSession(r,{state:'ended'});if(r.examOpen)await closeExam();S.rooms=S.rooms.filter(x=>x.id!==r.id);store.del('rooms',r.id);[...r.messages.flatMap(m=>m.imgs||[]),...(r.docs||[]).flatMap(d=>d.imgs||[])].forEach(id=>store.delImg(id));S.cur=S.rooms[0]?S.rooms[0].id:null;rememberCur();renderAll()})();break;
+    case 'delRoom':(async()=>{const r=room();if(!r||!await confirmBox('刪除聊天室「'+r.name+'」與全部訊息？'+(r.exam&&r.status==='open'?'這場受試會先結束。':r.examOpen?'受試開放也會關閉。':'')))return;if(r.exam&&r.status==='open')examSession(r,{state:'ended'});if(r.examOpen)await closeExam();S.rooms=S.rooms.filter(x=>x.id!==r.id);store.del('rooms',r.id);const used=new Set(S.rooms.flatMap(x=>[...x.messages.flatMap(m=>m.imgs||[]),...(x.docs||[]).flatMap(d=>d.imgs||[])]));[...r.messages.flatMap(m=>m.imgs||[]),...(r.docs||[]).flatMap(d=>d.imgs||[])].filter(id=>!used.has(id)).forEach(id=>store.delImg(id));S.cur=S.rooms[0]?S.rooms[0].id:null;rememberCur();renderAll()})();break;
     case 'memGen':genMemories();break;
     case 'memSave':saveMemories();break;
     case 'editRoom':openRoomDlg(room());break;
