@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>多角色模擬V2</title>
 <meta name="claude:search" content="多角色 AI 聊天室與情境模擬台：建立有人格、技能、記憶與發言習慣的角色，從對話紀錄自動建立或整合，也能匯出角色給其他帳戶。設定場景、使用者身分、資料（如履歷與職務需求）與給個別角色的私下交代，模擬面試、會議或認識新團隊；角色依設定接話或沉默，留下只有使用者看得到的內心獨白。可設時間限制或目標，由程式判定是否達成後結束，再請各角色依公開對話寫觀察報告。外觀像群組聊天軟體加上主持人控制台。">
-<meta name="app-version" content="1.1.0-beta.19">
+<meta name="app-version" content="1.1.0-beta.20">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -30,6 +30,7 @@ button{cursor:pointer}
 .lnk{background:none;border:0;padding:2px 4px;color:var(--pinkInk);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 :is(.btn,.lnk,input,select,textarea,.ri):focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.pdiag{font-size:12px;color:var(--mute);margin:4px 0}.pdiag summary{cursor:pointer}.pdiag ul{margin:4px 0 4px 18px;padding:0}.pdiag p{margin:2px 0}
 </style>
 </head>
 <body>
@@ -1805,7 +1806,7 @@ async function examName(cid){
 function examBox(r){
   if(r.exam){examName(r.exam.cid);const on=S.roomNs&&S.roomNs.peers().some(p=>!p.sameTab&&H.peerCid[p.peer]===r.exam.cid);
     return '<p>受試者：'+esc(H.names[r.exam.cid]||'（名字未提供）')+'・'+(r.status!=='open'?'已結束':on?'在線':'離線')+'</p><p>受試者坐在「'+esc(hostLabel(r))+'」的位置。你可以用輸入框旁的選單，以「'+esc(ownerLabel(r))+'」發言、代替角色發言或寫旁白。受試者看得到公開對話，看不到角色設定、資料、私下交代、內心獨白與報告；觀察員只看得到他代表的角色的私人內容。</p>'+(r.status==='open'?candHostDiag(r)+'<button class="btn" id="endBtn">結束這場</button>':'')+(r.status==='open'?lobbyHtml(r):(()=>{const t=S.rooms.find(x=>x.id===r.exam.tpl);return '<p style="font-size:13px">這場已結束。大廳在範本聊天室'+(t?'「'+esc(t.name)+'」'+(t.examOpen?'':'（目前未開放受試）')+'：新的人或要再來一次的人，都到那裡指派。<button class="lnk" data-gotpl="'+esc(t.id)+'">前往大廳</button>':'（已刪除）。')+'</p>'})())}
-  if(r.examOpen)return '<p class="ok" style="margin-bottom:8px">已開放，等待受試者連線。</p><p style="font-size:13px">即時連線：'+(H.err?'錯誤 '+esc(H.err):H.unsub?'監聽中':'未啟動')+'<br>其他在線的人：'+(Object.keys(H.seen).length?Object.values(H.seen).map(esc).join('；'):'沒有')+'</p><p>受試者與觀察員都要以 email 受邀，用自己的帳號打開這個成品。出題者要在瀏覽器分頁直接打開成品網址，不能用對話旁的側欄，這個分頁要保持開啟，角色都在這裡執行，費用由你負擔。</p><p style="font-size:13px">沒有第二個帳號時，可以另開一個分頁按「自我測試」，那個分頁會變成受試者畫面，你自己扮演受試者或觀察員；這個分頁繼續主持。只有擁有者本人能用。<br><button class="btn" id="selfTest" style="margin-top:4px">在這個分頁自我測試</button></p><label class="f" style="margin:8px 0"><span>同時進行的場次 <small>每一場各自呼叫 Claude，費用都由你負擔</small></span><input id="maxLive" type="number" min="1" max="5" value="'+maxLive()+'" style="max-width:90px"></label><button class="btn" id="examClose">關閉開放</button>'+lobbyHtml(r);
+  if(r.examOpen)return '<p class="ok" style="margin-bottom:8px">已開放，等待受試者連線。</p><p style="font-size:13px">即時連線：'+(H.err?'錯誤 '+esc(H.err):H.unsub?'監聽中':'未啟動')+'<br>其他在線的人：'+(Object.keys(H.seen).length?Object.values(H.seen).map(esc).join('；'):'沒有')+'</p>'+peerDiagHtml(S.roomNs)+'<p>受試者與觀察員都要以 email 受邀，用自己的帳號打開這個成品。出題者要在瀏覽器分頁直接打開成品網址，不能用對話旁的側欄，這個分頁要保持開啟，角色都在這裡執行，費用由你負擔。</p><p style="font-size:13px">沒有第二個帳號時，可以另開一個分頁按「自我測試」，那個分頁會變成受試者畫面，你自己扮演受試者或觀察員；這個分頁繼續主持。只有擁有者本人能用。<br><button class="btn" id="selfTest" style="margin-top:4px">在這個分頁自我測試</button></p><label class="f" style="margin:8px 0"><span>同時進行的場次 <small>每一場各自呼叫 Claude，費用都由你負擔</small></span><input id="maxLive" type="number" min="1" max="5" value="'+maxLive()+'" style="max-width:90px"></label><button class="btn" id="examClose">關閉開放</button>'+lobbyHtml(r);
   return '<p>把這個聊天室當作場景範本開放。受邀的人打開成品後會先進大廳，由你指派成受試者，或指派成代表某個角色的觀察員。每位受試者會得到一份新的聊天室複本。受試者看得到：場景與背景、他的稱呼與身分、在場角色的名字與公開對話。</p><button class="btn" id="examOpen"'+(S.isOwner&&store.db?'':' disabled title="需要以擁有者身分在 claude.ai 開啟"')+'>開放受試</button>';
 }
 
@@ -1893,7 +1894,7 @@ function drawCand(){
   $('#xh').innerHTML=selfBanner()+'<h1>'+esc(ex.title||'模擬對話')+'</h1>'+
     '<p class="me">你在這場對話中是「'+esc(ex.hostName||'主持人')+'」'+(ex.hostAs?'：'+esc(ex.hostAs):'')+'</p>'+(ex.topic?'<p>'+esc(ex.topic)+'</p>':'')+
     '<div class="roster">'+(ex.roster||[]).map(x=>'<span style="--c:'+color(x.color)+'"><i class="dot"></i>'+esc(x.name)+'</span>').join('')+'</div>'+
-    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>X.self?!p.sameTab:!p.isMe).length+' 人'+(X.hostOnline?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>';
+    '<div class="xst"><span id="xclock">'+(left!=null&&s.state==='open'?'剩 '+String(Math.floor(left/60000)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')+'　':'')+'</span>'+esc(st)+'</div><div style="font-size:12px;color:var(--mute);margin-top:2px">即時連線：'+(X.room?(X.conn?'已連上':'未連上')+'，看得到其他 '+X.room.peers().filter(p=>X.self?!p.sameTab:!p.isMe).length+' 人'+(X.hostOnline?'（出題者在線）':'（沒看到出題者）'):'無法使用'+(X.roomErr?'（'+esc(X.roomErr)+'）':''))+'</div>'+peerDiagHtml(X.room);
   const el=$('#xchat'),atEnd=el.scrollHeight-el.scrollTop-el.clientHeight<80;
   const rows=X.log.map((m,i)=>{
     if(m.retracted)return '<div class="sys">'+(m.who==='you'?'你':esc(m.name||'旁白'))+'收回了一則訊息</div>';
@@ -1908,6 +1909,19 @@ function drawCand(){
   const ok=candCanSend();$('#xsend').disabled=!ok;$('#xinp').disabled=!(X.room&&s&&s.state==='open');
   if(s&&s.state==='open'&&!ok){const why=!X.room?'沒有即時連線':!s.run?'場次資料不完整':!X.logReady?'正在載入對話紀錄…':'';if(why)$('#xh .xst').insertAdjacentHTML('beforeend','<div style="font-size:12px;color:var(--mute)">暫時不能送出：'+esc(why)+'</div>')}
   candReport();
+}
+/* Raw view of the realtime room, for when two people both say "connected" yet cannot see each other.
+   Shows only what the platform reports per peer (no names, no ids beyond a short peer tag). */
+let PD_OPEN=false;document.addEventListener('toggle',e=>{if(e.target&&e.target.classList&&e.target.classList.contains('pdiag'))PD_OPEN=e.target.open},true);
+function peerDiagHtml(rm){
+  if(!rm)return '<details class="pdiag"'+(PD_OPEN?' open':'')+'><summary>連線診斷</summary><p>即時連線無法使用。</p></details>';
+  let ps=[];try{ps=rm.peers()}catch(e){}
+  const t=x=>{const n=+x;return n?new Date(n).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'?'};
+  const line=p=>{const pr=(p.presence&&typeof p.presence==='object')?p.presence:{};const hc=pr.hostClaim&&typeof pr.hostClaim==='object'?pr.hostClaim:null;
+    return [p.sameTab?'這個分頁':'peer '+String(p.peer||'').slice(-4),p.isMe?'同帳號':'其他帳號',p.guest?'外部訪客':'',p.kind||'?',p.by?'身分已驗證':'身分未驗證',
+      hc?'主持宣告（開始 '+t(hc.since)+(+hc.prio?'，接手 '+t(hc.prio):'')+'）':'',pr.examHost===true?'主持中':'',pr.exam&&typeof pr.exam==='object'?'受邀者訊號':'',
+      Object.keys(pr).length?'':'沒有狀態'].filter(Boolean).join('・')};
+  return '<details class="pdiag"'+(PD_OPEN?' open':'')+'><summary>連線診斷（看得到 '+ps.length+' 個連線，含這個分頁）</summary><ul>'+ps.map(p=>'<li>'+esc(line(p))+'</li>').join('')+'</ul><p>版本 '+esc((document.querySelector('meta[name=app-version]')||{}).content||'?')+'・'+esc(location.host+location.pathname)+'</p></details>';
 }
 function candDiagStr(){const s=X.session;return [s?(s.kind||'?')+'/'+(s.state||'?'):'無身分','run:'+(s&&s.run?String(s.run).slice(-4):'-'),'紀錄:'+(X.logReady?X.log.length+(X.lrFallback?'(逾時放行)':''):'載入中'),'連線:'+(X.room?(X.conn?'已連上':'未連上'):'無'),'出題者:'+(X.hostOnline?'在線':'沒看到'),'待送:'+X.queue.length,'可送出:'+(candCanSend()?'是':'否')].join('，')}
 function candReport(){if(!X.room)return;const d=candDiagStr();if(d===X.lastDiag)return;X.lastDiag=d;X.room.presence({diag:d}).catch(()=>{})}

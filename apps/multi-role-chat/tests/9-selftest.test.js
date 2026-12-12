@@ -33,6 +33,14 @@ module.exports = async html => {
   await host.waitFor(() => hd.querySelector('[data-asgn="cand"][data-cid="self-u_owner"]'), 8000);
   c.check('主持分頁的大廳出現「你自己（自我測試）」', !!hd.querySelector('[data-asgn="cand"][data-cid="self-u_owner"]') && H('#side').textContent.includes('你自己（自我測試）'));
 
+  // connection diagnostics (beta.20): both screens list every connection the platform reports, with no names
+  await host.waitFor(() => (H('#side .pdiag summary') || {}).textContent?.includes('看得到 2 個'), 5000);
+  const hdiag = H('#side .pdiag'), mdiag = me.$('.pdiag');
+  c.check('主持分頁的連線診斷列出兩個連線：這個分頁（主持宣告）與同帳號的受邀者訊號',
+    !!hdiag && /這個分頁・同帳號.*主持宣告/.test(hdiag.textContent) && /同帳號・viewer・身分已驗證・受邀者訊號/.test(hdiag.textContent));
+  c.check('受邀者畫面也有連線診斷，看得到主持中的分頁', !!mdiag && /主持中/.test(mdiag.textContent) && mdiag.textContent.includes('1.1.0-beta'));
+  c.check('連線診斷不顯示名字或帳號 ID', !/u_owner/.test(hdiag.textContent + mdiag.textContent));
+
   // someone else claims the self-test id: once with a platform-vouched id, once without one
   const other = backend.roomFor({uid: 'u_c2', level: 'view'});
   await other.presence({exam: {cid: 'self-u_owner', self: true, hello: true}});
